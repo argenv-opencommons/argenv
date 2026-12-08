@@ -12,3 +12,4 @@
 {"id":"g-20261117-023849","at":"2026-11-17T02:38:49Z","by":"conveyor-tad","kind":"feat","summary":"completions can ask the program for a positional's values"}
 {"id":"g-20261208-170450","at":"2026-12-08T17:04:50Z","by":"mll","kind":"docs","summary":"argenv carries nini's findings: six items, ordered, EDN contract first"}
 {"id":"g-20261208-173003","at":"2026-12-08T17:30:03Z","by":"b-ae-edn--builder--argenv--edn-contract.356de7","kind":"feat","summary":"a program renders its own surface through its argenv door, the contract as EDN too","breaking":"every contract! whose first argument names a command declares a command argenv, and check_unique refuses a program's own command named argenv","advances":"backlog:argenv-edn-contract"}
+{"id":"g-20261208-174010","at":"2026-12-08T17:40:10Z","by":"mll","kind":"docs","summary":"the EDN contract's gaps filed; the output contract is next"}

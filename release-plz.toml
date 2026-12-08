@@ -1,5 +1,6 @@
 [workspace]
-changelog_config = "cliff.toml"
+# release-plz writes each crate's CHANGELOG.md in its own built-in form: argenv keeps
+# no changelog template (decision 2026-12-08-changelog-without-a-template).
 dependencies_update = false
 git_tag_enable = true
 git_release_enable = true

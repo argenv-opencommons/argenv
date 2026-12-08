@@ -111,6 +111,19 @@ fn read_document(path: &str) -> Result<Vec<Record>, String> {
         .collect())
 }
 
+/// The commands a contract document declares, with what each answers with; none when it
+/// declares none.
+fn read_commands(path: &str) -> Result<Vec<argenv::CommandRecord>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: cannot read: {e}"))?;
+    let doc: Value =
+        serde_json::from_str(&text).map_err(|e| format!("{path}: invalid JSON: {e}"))?;
+    match doc.get("commands") {
+        None => Ok(Vec::new()),
+        Some(commands) => serde_json::from_value(commands.clone())
+            .map_err(|e| format!("{path}: cannot read commands: {e}")),
+    }
+}
+
 fn cmd_check(paths: &[String]) -> ExitCode {
     if paths.is_empty() {
         eprintln!("argenv: usage: check PATH...");
@@ -265,8 +278,13 @@ fn generation(args: &[String], usage: &str) -> Result<Surface, ExitCode> {
         eprintln!("argenv: the document names no program (`source`); pass --program NAME");
         return Err(ExitCode::from(2));
     }
+    let commands = read_commands(&path).map_err(|e| {
+        eprintln!("{e}");
+        ExitCode::FAILURE
+    })?;
     Ok(Surface {
         records,
+        commands,
         version: source_version.to_string(),
         about: about.unwrap_or_default(),
         name,
@@ -362,6 +380,14 @@ fn validate_document(doc: &Value) -> Vec<String> {
         errs.push("missing inputs array".into());
         return errs;
     };
+
+    match doc.get("commands").map(|c| {
+        serde_json::from_value::<Vec<argenv::CommandRecord>>(c.clone()).map_err(|e| e.to_string())
+    }) {
+        None => {}
+        Some(Err(e)) => errs.push(format!("commands: {e}")),
+        Some(Ok(commands)) => errs.extend(argenv::check_commands(&commands)),
+    }
 
     let known = known_fields();
     let mut keys = std::collections::BTreeSet::new();

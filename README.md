@@ -152,6 +152,54 @@ the word is the door's own: `myapp argenv contract --format edn` is the door's `
 in a program with a `--format` of its own. The EDN is written and read by `argenv::edn`, over the
 same JSON value; a contract written as EDN reads back equal to its JSON.
 
+### Commands, and what each answers with
+
+A program's commands are in its contract, before its inputs, each with the type it answers with,
+as an OpenAPI operation declares its response (feature `answers` of `argenv-resolve`). That block
+is their only declaration: the enum, the dispatch positional (the first argument) and its
+parsing, `Contract::command(&resolved)`, the man page and completions are derived from it.
+
+```rust
+use argenv_resolve::schemars::JsonSchema;
+use argenv_resolve::*;
+
+#[derive(serde::Serialize, JsonSchema)]
+#[schemars(crate = "argenv_resolve::schemars")]
+struct Listing { items: Vec<String> }
+
+contract! {
+    commands Command {
+        List => LIST: Listing = "list", "List the items.";
+        Clean => CLEAN = "clean", "Remove them all.";   // answers with nothing
+    }
+    VERBOSE: bool, Command = Input { key: "verbose", ty: Type::Bool,
+        arg: Some(Arg::long("verbose")), subcommands: &[Command::List], ..Input::EMPTY };
+}
+
+// In main(): the program makes the value; argenv writes it.
+// match Contract::command(&resolved) {
+//     Some(Command::List) => Contract::LIST.answer(&listing, &resolved)?,
+//     ...
+// }
+```
+
+The contract carries each command, its summary and the JSON Schema of its answer under
+`commands`, so a command no input is scoped to (`clean`) is named in the man page and offered by
+completions too, and a caller knows what it will read before it runs anything. The answer is
+written as EDN, JSON or text without a line of formatting in the program, as one program-wide
+flag says - `--answer-as`, which argenv declares in every contract (decision
+2026-12-08-answer-as):
+
+```console
+$ myapp list --answer-as edn     # the answer as EDN
+$ myapp list --answer-as json    # as JSON, valid against the schema the contract publishes
+$ myapp list                     # as text: a line per key, a list of maps as a table
+```
+
+It is never `--format`: tad, osfact, layer and attended have their own, and it keeps its own
+meaning there. Text writes a map's keys, and a table's columns, in name order: the value
+argenv renders is the JSON one, whose maps are sorted.
+
 ---
 
 ## The problem

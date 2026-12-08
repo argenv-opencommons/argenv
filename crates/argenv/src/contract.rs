@@ -132,8 +132,59 @@ pub fn json_schema() -> Value {
                 "type": "array",
                 "description": "Every input this program accepts.",
                 "items": input_schema
+            },
+            "commands": {
+                "type": "array",
+                "description":
+                    "The program's commands, declared on their own, and what each answers \
+                     with. Absent when the program declares none; its commands are then the \
+                     ones its inputs are scoped to.",
+                "items": command_schema()
             }
         }
+    })
+}
+
+/// One command: its name, its summary, and the schema its answer conforms to, as an OpenAPI
+/// operation carries its response's.
+fn command_schema() -> Value {
+    let derived = serde_json::to_value(schemars::schema_for!(crate::CommandRecord))
+        .expect("the CommandRecord schema serialises");
+    let mut props = derived
+        .get("properties")
+        .and_then(Value::as_object)
+        .cloned()
+        .expect("the derived CommandRecord schema has properties");
+    let docs: &[(&str, &str)] = &[
+        (
+            "name",
+            "The word typed to run the command; the dispatch input allows it.",
+        ),
+        ("summary", "One line saying what the command does."),
+    ];
+    // Derived as any value; a JSON Schema is an object or a boolean.
+    if props.insert("answers".into(), json!({
+        "type": ["object", "boolean"],
+        "description": "The JSON Schema (draft 2020-12) every answer of the command conforms to, as written in JSON; absent when it answers with nothing. Its EDN and text forms are the same value.",
+    })).is_none() {
+        panic!("the derived CommandRecord schema has no `answers` — was it renamed?");
+    }
+    for (field, doc) in docs {
+        let entry = props.get_mut(*field).unwrap_or_else(|| {
+            panic!("enrichment names unknown CommandRecord field `{field}` — was it renamed?")
+        });
+        if let Some(obj) = entry.as_object_mut() {
+            obj.insert("description".into(), json!(doc));
+        }
+    }
+    set_pattern(&mut props, "name", crate::command::COMMAND_PATTERN);
+    json!({
+        "type": "object",
+        "title": "Command",
+        "description": "One command of the program, and what it answers with.",
+        "required": ["name"],
+        "additionalProperties": true,
+        "properties": props,
     })
 }
 

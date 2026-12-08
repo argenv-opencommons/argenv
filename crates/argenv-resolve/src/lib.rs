@@ -99,14 +99,60 @@
 /// // let level = Contract::LOG_LEVEL.get_from_or_default(&resolved);
 /// ```
 ///
+/// # Commands, and what each answers with
+///
+/// A `commands ENUM { ... }` block before the inputs is the contract's only declaration of the
+/// program's commands: each its variant, its constant, its word, its summary, and the type it
+/// answers with ([`Command`], feature `answers`; none written, it answers with nothing). From it
+/// `contract!` derives the enum, the dispatch positional (`Contract::COMMAND`, the first
+/// argument), `Contract::command(&resolved)`, and the commands of the contract, the man page and
+/// completions - nothing lists them a second time:
+///
+/// ```
+/// # #[cfg(feature = "answers")] mod example {
+/// use argenv_resolve::schemars::JsonSchema;
+/// use argenv_resolve::*;
+///
+/// #[derive(serde::Serialize, JsonSchema)]
+/// #[schemars(crate = "argenv_resolve::schemars")]
+/// pub struct Listing { items: Vec<String> }
+///
+/// contract! {
+///     commands Command {
+///         List => LIST: Listing = "list", "List the items.";
+///         Clean => CLEAN = "clean", "Remove them all.";
+///     }
+///     VERBOSE: bool, Command = Input { key: "verbose", ty: Type::Bool,
+///         arg: Some(Arg::long("verbose")), subcommands: &[Command::List], ..Input::EMPTY };
+/// }
+///
+/// pub fn check() {
+///     assert!(Contract::problems().is_empty(), "{:?}", Contract::problems());
+///     let listing = Listing { items: vec!["a".into()] };
+///     assert_eq!(Contract::LIST.render(&listing, door::Format::Text), "items\t[\"a\"]\n");
+///     assert_eq!(Contract::commands()[0].answers.as_ref().unwrap()["type"], "object");
+///     assert_eq!(Contract::commands()[1].answers, None);
+///     assert_eq!(Command::TOKENS, &["list", "clean"]);
+///     let args = vec!["clean".to_string()];
+///     let env = std::collections::BTreeMap::new();
+///     let resolved = Invocation { args: &args, env: &env }.resolve(&Contract::records());
+///     assert_eq!(Contract::command(&resolved), Some(Command::Clean));
+/// }
+/// # }
+/// # #[cfg(feature = "answers")] example::check();
+/// ```
+///
 /// # What is generated
 ///
 /// - `pub struct Contract;`
 /// - `impl Contract { pub const $ID: Input<$T, ..> = ...; ... }` — one typed
 ///   constant per input, carrying both its declaration and (via
 ///   [`InputResolveExt`]) its accessor.
-/// - `Contract::records() -> Vec<Record>` — every input as a portable contract record, and
-///   last the program's own door ([`door_record`]).
+/// - one `pub const` per command, a [`Command`] whose `answer` ([`CommandAnswerExt`]) writes
+///   its answer as EDN, JSON or text, and `Contract::commands() -> Vec<CommandRecord>`, each
+///   with the schema of its answer (empty when the program declares none).
+/// - `Contract::records() -> Vec<Record>` — every input as a portable contract record, then
+///   `--answer-as` ([`answer_as_record`]), and last the program's own door ([`door_record`]).
 /// - `Contract::surface()` and `Contract::open_door()` — the program as its door renders it,
 ///   and the door: run as `prog argenv contract|usage|man|completions SHELL`, the program
 ///   prints its own surface and exits ([`door`]).
@@ -118,15 +164,31 @@
 ///   The one call that replaces manual `parse` + `lint` + error-loop wiring.
 #[macro_export]
 macro_rules! contract {
-    ( $( $(#[$m:meta])* $id:ident : $t:ty $(, $c:ty)? = $body:expr ; )+ ) => {
+    // What every contract generates: the inputs, and what the commands block (when there is
+    // one) derived - its constants, its records, and the dispatch positional.
+    (
+        @contract
+        consts { $($consts:tt)* }
+        commands { $($commands:tt)* }
+        dispatch { $($dispatch:tt)* }
+        $( $(#[$m:meta])* $id:ident : $t:ty $(, $c:ty)? = $body:expr ; )+
+    ) => {
         /// This program's invocation surface, declared as typed constants.
         pub struct Contract;
 
         impl Contract {
+            $($consts)*
+
             // The optional `, $c:ty` is the input's subcommand-enum
             // parameter (see `Input::subcommands`) - omitted, it defaults to
             // `NoCommand` exactly as writing `Input<$t>` by hand would.
             $( $(#[$m])* pub const $id: $crate::Input<$t $(, $c)?> = $body; )+
+
+            /// Every command, with the schema of what it answers with
+            /// ([`$crate::Command`]); empty when the program declares none.
+            pub fn commands() -> Vec<$crate::CommandRecord> {
+                vec![ $($commands)* ]
+            }
 
             /// Every input projected to a portable [`$crate::Record`].
             ///
@@ -136,7 +198,10 @@ macro_rules! contract {
             /// it is opened by `parse_and_lint`, or by `open_door` in a program
             /// that resolves otherwise.
             pub fn records() -> Vec<$crate::Record> {
-                $crate::with_door(vec![ $( Contract::$id.to_record() ),+ ])
+                $crate::with_door($crate::with_answer_as(vec![
+                    $($dispatch)*
+                    $( Contract::$id.to_record() ),+
+                ]))
             }
 
             /// This program as its door renders it: its records, and what Cargo
@@ -154,14 +219,19 @@ macro_rules! contract {
                     about: option_env!("CARGO_PKG_DESCRIPTION").unwrap_or("").to_string(),
                     date: String::new(),
                     records: Contract::records(),
+                    commands: Contract::commands(),
                 }
             }
 
             /// Open the program's own door: when run as `prog argenv ...`, print
-            /// the surface asked for and exit ([`$crate::door::open`]).
+            /// the surface asked for and exit ([`$crate::door::open_with`]), or,
+            /// asked `prog argenv answer ...`, run with the answer's format chosen.
             /// `parse_and_lint` does this first.
             pub fn open_door() {
-                Contract::surface().with_program($crate::door::open);
+                let surface = Contract::surface();
+                surface.with_program(|program, records| {
+                    $crate::door::open_with(program, records, &surface.commands)
+                });
             }
 
             /// Every declaration error across the whole contract.
@@ -173,6 +243,7 @@ macro_rules! contract {
                 let mut v = Vec::new();
                 $( v.extend(Contract::$id.check()); )+
                 v.extend($crate::check_unique(&Contract::records()));
+                v.extend($crate::check_commands(&Contract::commands()));
                 v
             }
 
@@ -206,7 +277,99 @@ macro_rules! contract {
             }
         }
     };
+
+    // A contract without commands.
+    ( $( $(#[$m:meta])* $id:ident : $t:ty $(, $c:ty)? = $body:expr ; )+ ) => {
+        $crate::contract! {
+            @contract
+            consts {}
+            commands {}
+            dispatch {}
+            $( $(#[$m])* $id : $t $(, $c)? = $body ; )+
+        }
+    };
+
+    // A contract with commands: the block is their only declaration. The enum, the dispatch
+    // positional (`command`, the first argument), its parsing, and each command's constant are
+    // derived from it.
+    (
+        commands $e:ident {
+            $(
+                $(#[$cm:meta])*
+                $v:ident => $cid:ident $(: $ca:ty)? = $cname:literal, $csummary:literal ;
+            )+
+        }
+        $( $(#[$m:meta])* $id:ident : $t:ty $(, $c:ty)? = $body:expr ; )+
+    ) => {
+        /// This program's commands, as its contract declares them.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        pub enum $e {
+            $( $(#[$cm])* $v, )+
+        }
+
+        impl $e {
+            /// Every command's word, in the order declared.
+            pub const TOKENS: &'static [&'static str] = &[ $( $cname ),+ ];
+
+            /// The word typed to run this command.
+            pub const fn token(self) -> &'static str {
+                match self { $( $e::$v => $cname, )+ }
+            }
+        }
+
+        impl $crate::FromRaw for $e {
+            fn from_raw(s: &str) -> Option<$e> {
+                match s.trim() {
+                    $( $cname => Some($e::$v), )+
+                    _ => None,
+                }
+            }
+        }
+
+        impl $crate::__serde::Serialize for $e {
+            fn serialize<S: $crate::__serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+                s.serialize_str(self.token())
+            }
+        }
+
+        $crate::contract! {
+            @contract
+            consts {
+                // A command's optional `: $ca:ty` is the type it answers with -
+                // omitted, it answers with `Nothing`, as `Command<>` says.
+                $(
+                    $(#[$cm])*
+                    pub const $cid: $crate::Command<$($ca)?> = $crate::Command {
+                        name: $cname,
+                        summary: $csummary,
+                        answers: ::core::marker::PhantomData,
+                    };
+                )+
+
+                /// The command to run: the first argument, derived from the commands block.
+                pub const COMMAND: $crate::Input<$e> = $crate::Input {
+                    key: "command",
+                    ty: $crate::Type::Enum,
+                    allowed: $e::TOKENS,
+                    arg: Some($crate::Arg { value_name: "COMMAND", ..$crate::Arg::positional(0) }),
+                    summary: "The command to run.",
+                    ..$crate::Input::EMPTY
+                };
+
+                /// The command this invocation runs, if it names one.
+                pub fn command(resolved: &$crate::Resolution) -> Option<$e> {
+                    $crate::InputResolveExt::get_from(&Contract::COMMAND, resolved)
+                }
+            }
+            commands { $( Contract::$cid.to_record(), )+ }
+            dispatch { Contract::COMMAND.to_record(), }
+            $( $(#[$m])* $id : $t $(, $c)? = $body ; )+
+        }
+    };
 }
+
+#[doc(hidden)]
+pub use serde as __serde;
 
 pub mod door;
 mod ext;
@@ -217,7 +380,7 @@ mod problems;
 mod source;
 
 pub use argenv::*;
-pub use ext::{InputResolveDefaultExt, InputResolveExt};
+pub use ext::{answer_as, CommandAnswerExt, InputResolveDefaultExt, InputResolveExt};
 pub use invocation::{Invocation, Resolution, Resolved, Source};
 pub use lint::{lint, Finding, LintPolicy, Severity};
 pub use problems::{handle_problems, handle_problems_with, OnProblems};

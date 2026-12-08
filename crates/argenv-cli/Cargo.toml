@@ -21,9 +21,10 @@ path = "tests/fixtures/door.rs"
 
 [dependencies]
 argenv = { path = "../argenv", features = ["contract"] }
-argenv-resolve = { path = "../argenv-resolve" }
+argenv-resolve = { path = "../argenv-resolve", features = ["answers"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+boon = "0.6"
 serde_json = { workspace = true }

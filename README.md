@@ -122,6 +122,36 @@ is quoted for the shell it lands in. A summary such as `'; rm -rf ~ #` is displa
 executed. The generators are tested in real bash, zsh (through a pseudo-terminal, pressing Tab),
 fish and nushell, and the man page through groff.
 
+### The program answers for itself
+
+A program declared with `contract!` has one more command, its own door, `argenv`. Through it the
+program renders its surface itself, from its own declaration, so nothing beside the program is
+needed to read it:
+
+```console
+$ myapp argenv contract                 # the contract document, JSON (the published schema's form)
+$ myapp argenv contract --format edn    # the same document as EDN: maps, vectors, keywords
+$ myapp argenv usage
+$ myapp argenv man
+$ myapp argenv completions bash         # also zsh, fish, nushell
+```
+
+Each answers exactly what the `argenv` command renders from that contract document. Nothing is
+written for it: `parse_and_lint` opens the door before it reads anything else, and the program's
+name, version and description are Cargo's. A program that says more about itself (command
+summaries, `asked` positionals) opens it with its own `Program` before it parses:
+`argenv_resolve::door::open(&program, &Contract::records())`.
+
+The door is declared in the contract like any command, so usage and completions show it; a
+program that declares a command named `argenv` itself is refused by `check_unique`. Like a
+command it is the first argument (`myapp --verbose argenv usage` is not the door), and only a
+program whose first argument names a command has one: where the first positional takes any word,
+as a search pattern does, `prog argenv` already means something, and the program runs as itself.
+What follows
+the word is the door's own: `myapp argenv contract --format edn` is the door's `--format` even
+in a program with a `--format` of its own. The EDN is written and read by `argenv::edn`, over the
+same JSON value; a contract written as EDN reads back equal to its JSON.
+
 ---
 
 ## The problem
@@ -297,8 +327,8 @@ ARCHITECTURE.md      contract propagation and governance
 
 ## Status
 
-The model, the schema, the tooling, and the completions and man page derived from a contract are
-complete and tested.
+The model, the schema, the tooling, the completions and man page derived from a contract, and the
+program's own `argenv` door (the contract as JSON or EDN) are complete and tested.
 
 The contract format is versioned (`contract_version`) and evolves **additively**: new
 fields are optional, records accept properties they do not recognise, and readers ignore

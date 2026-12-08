@@ -13,9 +13,16 @@ authors.workspace = true
 name = "argenv"
 path = "src/main.rs"
 
+# A program declared with argenv and nothing else, run by tests/door.rs to ask it, through its own
+# `argenv` door, for its surface. Not a user-facing program.
+[[bin]]
+name = "argenv-door-fixture"
+path = "tests/fixtures/door.rs"
+
 [dependencies]
 argenv = { path = "../argenv", features = ["contract"] }
 argenv-resolve = { path = "../argenv-resolve" }
+serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]

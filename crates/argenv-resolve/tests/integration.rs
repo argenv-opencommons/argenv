@@ -209,3 +209,19 @@ fn a_shared_flag_is_not_out_of_scope_for_either_of_its_subcommands() {
     assert!(run(&["build", "app", "--jobs", "4"], &[]).0);
     assert!(run(&["run", "app", "--jobs", "4"], &[]).0);
 }
+
+// ── the door: a program declared with `contract!` answers for its own surface ──
+
+#[test]
+fn every_contract_program_opens_its_argenv_door() {
+    // The mock calls `parse_and_lint` and nothing else; the door comes with it.
+    let (ok, stdout, stderr) = run(&["argenv", "contract"], &[]);
+    assert!(ok, "{stderr}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).expect("a JSON contract");
+    assert_eq!(
+        doc["source"],
+        format!("argenv-resolve-mock@{}", env!("CARGO_PKG_VERSION"))
+    );
+    let (ok, stdout, _) = run(&["argenv", "completions", "bash"], &[]);
+    assert!(ok && stdout.contains("complete -F"), "{stdout}");
+}

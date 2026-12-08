@@ -105,12 +105,16 @@
 /// - `impl Contract { pub const $ID: Input<$T, ..> = ...; ... }` — one typed
 ///   constant per input, carrying both its declaration and (via
 ///   [`InputResolveExt`]) its accessor.
-/// - `Contract::records() -> Vec<Record>` — every input as a portable contract record.
+/// - `Contract::records() -> Vec<Record>` — every input as a portable contract record, and
+///   last the program's own door ([`door_record`]).
+/// - `Contract::surface()` and `Contract::open_door()` — the program as its door renders it,
+///   and the door: run as `prog argenv contract|usage|man|completions SHELL`, the program
+///   prints its own surface and exits ([`door`]).
 /// - `Contract::problems() -> Vec<String>` — every declaration error across
 ///   the contract (per-input `check()`, plus `check_unique`). Call this in a
 ///   test so a bad declaration fails the build rather than a user's launch.
-/// - `Contract::parse_and_lint(policy: OnProblems) -> Resolution` — reads the
-///   process argv and env, resolves, lints, and applies the given policy.
+/// - `Contract::parse_and_lint(policy: OnProblems) -> Resolution` — opens the
+///   door, then reads the process argv and env, resolves, lints, and applies the given policy.
 ///   The one call that replaces manual `parse` + `lint` + error-loop wiring.
 #[macro_export]
 macro_rules! contract {
@@ -127,9 +131,37 @@ macro_rules! contract {
             /// Every input projected to a portable [`$crate::Record`].
             ///
             /// Hand this to [`$crate::lint`], [`$crate::document`], or any
-            /// tool that works from the cross-language contract.
+            /// tool that works from the cross-language contract. The last is
+            /// the program's own door ([`$crate::with_door`]), when it has one;
+            /// it is opened by `parse_and_lint`, or by `open_door` in a program
+            /// that resolves otherwise.
             pub fn records() -> Vec<$crate::Record> {
-                vec![ $( Contract::$id.to_record() ),+ ]
+                $crate::with_door(vec![ $( Contract::$id.to_record() ),+ ])
+            }
+
+            /// This program as its door renders it: its records, and what Cargo
+            /// says of it - the binary's name (the package's, when the contract is
+            /// declared outside a binary), its version and its description. Built
+            /// without Cargo, the name is `program` and the rest empty.
+            pub fn surface() -> $crate::generate::Surface {
+                let name = match (option_env!("CARGO_BIN_NAME"), option_env!("CARGO_PKG_NAME")) {
+                    (Some(name), _) | (None, Some(name)) => name,
+                    (None, None) => "program",
+                };
+                $crate::generate::Surface {
+                    name: name.to_string(),
+                    version: option_env!("CARGO_PKG_VERSION").unwrap_or("").to_string(),
+                    about: option_env!("CARGO_PKG_DESCRIPTION").unwrap_or("").to_string(),
+                    date: String::new(),
+                    records: Contract::records(),
+                }
+            }
+
+            /// Open the program's own door: when run as `prog argenv ...`, print
+            /// the surface asked for and exit ([`$crate::door::open`]).
+            /// `parse_and_lint` does this first.
+            pub fn open_door() {
+                Contract::surface().with_program($crate::door::open);
             }
 
             /// Every declaration error across the whole contract.
@@ -163,6 +195,7 @@ macro_rules! contract {
             ) -> $crate::Resolution {
                 let p = Contract::problems();
                 assert!(p.is_empty(), "declaration errors: {p:#?}");
+                Contract::open_door();
                 let resolved = $crate::parse(&Contract::records());
                 $crate::handle_problems_with(
                     &$crate::lint(&Contract::records(), &resolved),
@@ -175,6 +208,7 @@ macro_rules! contract {
     };
 }
 
+pub mod door;
 mod ext;
 pub mod generate;
 mod invocation;

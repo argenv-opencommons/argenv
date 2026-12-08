@@ -9,7 +9,7 @@
 //! argenv man PATH                the man page a contract implies
 //! ```
 use argenv::{contract, Record};
-use argenv_resolve::generate::{self, Command, Program, Shell};
+use argenv_resolve::generate::{self, Shell, Surface};
 use argenv_resolve::{lint, Invocation, LintPolicy, ProcessEnv, Severity};
 use serde_json::Value;
 use std::process::ExitCode;
@@ -207,18 +207,8 @@ fn cmd_lint(args: &[String]) -> ExitCode {
     }
 }
 
-/// What `completions` and `man` read from a contract document besides its inputs.
-struct Generation {
-    records: Vec<Record>,
-    name: String,
-    version: String,
-    about: String,
-    date: String,
-    commands: Vec<String>,
-}
-
 /// Parse `PATH [--program NAME] [--about TEXT] [--date DATE]` and read the document.
-fn generation(args: &[String], usage: &str) -> Result<Generation, ExitCode> {
+fn generation(args: &[String], usage: &str) -> Result<Surface, ExitCode> {
     let mut path = None;
     let (mut program, mut about, mut date) = (None, None, String::new());
     let mut it = args.iter();
@@ -275,42 +265,13 @@ fn generation(args: &[String], usage: &str) -> Result<Generation, ExitCode> {
         eprintln!("argenv: the document names no program (`source`); pass --program NAME");
         return Err(ExitCode::from(2));
     }
-    // The subcommands a contract mentions, in the order it first mentions them.
-    let mut commands: Vec<String> = Vec::new();
-    for record in &records {
-        for command in &record.subcommands {
-            if !commands.contains(command) {
-                commands.push(command.clone());
-            }
-        }
-    }
-    Ok(Generation {
+    Ok(Surface {
         records,
         version: source_version.to_string(),
-        about: about.unwrap_or_else(|| format!("{name} command line")),
+        about: about.unwrap_or_default(),
         name,
         date,
-        commands,
     })
-}
-
-fn with_program<T>(g: &Generation, f: impl FnOnce(&Program<'_>, &[Record]) -> T) -> T {
-    let commands: Vec<Command<'_>> = g
-        .commands
-        .iter()
-        .map(|name| Command { name, summary: "" })
-        .collect();
-    let program = Program {
-        name: &g.name,
-        version: &g.version,
-        about: &g.about,
-        commands: &commands,
-        exit_status: &[],
-        see_also: &[],
-        date: &g.date,
-        asked: &[],
-    };
-    f(&program, &g.records)
 }
 
 fn print_generated(result: Result<String, generate::GenerateError>) -> ExitCode {
@@ -338,7 +299,7 @@ fn cmd_completions(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
     match generation(rest, usage) {
-        Ok(g) => print_generated(with_program(&g, |p, r| generate::completions(shell, p, r))),
+        Ok(g) => print_generated(g.with_program(|p, r| generate::completions(shell, p, r))),
         Err(code) => code,
     }
 }
@@ -347,7 +308,7 @@ fn cmd_completions(args: &[String]) -> ExitCode {
 fn cmd_man(args: &[String]) -> ExitCode {
     let usage = "man PATH [--program NAME] [--about TEXT] [--date YYYY-MM-DD]";
     match generation(args, usage) {
-        Ok(g) => print_generated(with_program(&g, generate::man_page)),
+        Ok(g) => print_generated(g.with_program(generate::man_page)),
         Err(code) => code,
     }
 }
@@ -358,34 +319,16 @@ fn cmd_usage(args: &[String]) -> ExitCode {
         eprintln!("argenv: usage: usage PATH");
         return ExitCode::from(2);
     };
-    let records = match read_document(path) {
-        Ok(r) => r,
+    match read_document(path) {
+        Ok(records) => {
+            print!("{}", generate::usage(&records));
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             eprintln!("{e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let mut groups: std::collections::BTreeMap<String, Vec<&Record>> = Default::default();
-    for r in &records {
-        groups
-            .entry(r.group.clone().unwrap_or_else(|| "options".into()))
-            .or_default()
-            .push(r);
-    }
-    for (group, records) in groups {
-        println!("\n{}", group.to_uppercase());
-        for r in records {
-            let usage = r.usage();
-            let summary = r.summary.clone().unwrap_or_default();
-            if usage.is_empty() {
-                let names = r.env_names().join(", ");
-                println!("    {names:<30} {summary}");
-            } else {
-                println!("    {usage:<30} {summary}");
-            }
+            ExitCode::FAILURE
         }
     }
-    ExitCode::SUCCESS
 }
 
 /// Fields this version of the contract knows. Anything else is reported so an

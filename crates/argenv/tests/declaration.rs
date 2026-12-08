@@ -261,6 +261,48 @@ fn a_successor_reference_resolves_to_a_live_declaration() {
 }
 
 #[test]
+fn the_door_is_declared_as_a_command_named_argenv() {
+    let door = door_record();
+    assert_eq!(door.key, DOOR);
+    assert_eq!(door.subcommands, vec![DOOR.to_string()]);
+    assert_eq!(door.allowed, DOOR_RENDERINGS);
+    assert_eq!(door.arg.as_ref().and_then(|a| a.position), Some(0));
+    assert!(check_unique(&[LEVEL.to_record(), door]).is_empty());
+}
+
+#[test]
+fn a_program_may_not_declare_its_own_command_named_argenv() {
+    #[derive(Clone, Copy, serde::Serialize)]
+    #[serde(rename_all = "snake_case")]
+    enum Command {
+        Argenv,
+    }
+    const COMMAND: Input<String> = Input {
+        key: "command",
+        ty: Type::Enum,
+        allowed: &["build", "argenv"],
+        arg: Some(Arg::positional(0)),
+        ..Input::EMPTY
+    };
+    const SCOPED: Input<bool, Command> = Input {
+        key: "scoped",
+        ty: Type::Bool,
+        subcommands: &[Command::Argenv],
+        arg: Some(Arg::long("scoped")),
+        ..Input::EMPTY
+    };
+    let refused = |r: Record| {
+        let problems = check_unique(&[r, door_record()]);
+        assert!(
+            problems.iter().any(|p| p.contains("command `argenv`")),
+            "{problems:?}"
+        );
+    };
+    refused(COMMAND.to_record());
+    refused(SCOPED.to_record());
+}
+
+#[test]
 fn two_inputs_may_not_claim_the_same_key_name_or_flag() {
     let clash = |a: Record, b: Record| !check_unique(&[a, b]).is_empty();
     assert!(clash(LEVEL.to_record(), LEVEL.to_record()), "same key");
@@ -280,4 +322,20 @@ fn two_inputs_may_not_claim_the_same_key_name_or_flag() {
         ..Input::EMPTY
     };
     assert!(clash(HDR.to_record(), SAME_FLAG.to_record()), "same flag");
+}
+
+#[test]
+fn a_program_whose_first_word_is_free_has_no_door() {
+    // `grep argenv FILE` searches for the word: the first argument already means something.
+    const PATTERN: Input<String> = Input {
+        key: "pattern",
+        ty: Type::String,
+        arg: Some(Arg::positional(0)),
+        ..Input::EMPTY
+    };
+    let records = vec![PATTERN.to_record()];
+    assert!(!door_opens(&records));
+    assert_eq!(with_door(records.clone()), records);
+    assert!(door_opens(&[LEVEL.to_record()]));
+    assert_eq!(with_door(vec![LEVEL.to_record()]).len(), 2);
 }

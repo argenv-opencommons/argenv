@@ -47,6 +47,7 @@ mod bash;
 mod fish;
 mod man;
 mod nushell;
+mod usage;
 mod zsh;
 
 use crate::Record;
@@ -55,7 +56,74 @@ pub use bash::bash;
 pub use fish::fish;
 pub use man::man_page;
 pub use nushell::nushell;
+pub use usage::usage;
 pub use zsh::zsh;
+
+/// A program known only by its records and its name: what the generators read when nothing else
+/// is said about it.
+///
+/// Both the `argenv` command (from a contract document) and a program's own door (from its
+/// declaration) render through this, so the two cannot render one contract differently. A
+/// program that says more about itself (command summaries, exit statuses, [`Asked`] positionals)
+/// builds its own [`Program`] instead.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Surface {
+    /// The executable's name, as typed.
+    pub name: String,
+    /// Its version.
+    pub version: String,
+    /// One line on what it is; empty means `NAME command line`.
+    pub about: String,
+    /// The man page date, `YYYY-MM-DD`, or empty.
+    pub date: String,
+    /// Its inputs.
+    pub records: Vec<Record>,
+}
+
+impl Surface {
+    /// The subcommands the records mention, in the order they first mention them.
+    pub fn commands(&self) -> Vec<&str> {
+        let mut commands: Vec<&str> = Vec::new();
+        for command in self.records.iter().flat_map(|r| &r.subcommands) {
+            if !commands.contains(&command.as_str()) {
+                commands.push(command);
+            }
+        }
+        commands
+    }
+
+    /// Run `f` with this surface as a [`Program`], and its records.
+    pub fn with_program<T>(&self, f: impl FnOnce(&Program<'_>, &[Record]) -> T) -> T {
+        let commands: Vec<Command<'_>> = self
+            .commands()
+            .into_iter()
+            .map(|name| Command {
+                name,
+                summary: if name == crate::DOOR {
+                    crate::DOOR_SUMMARY
+                } else {
+                    ""
+                },
+            })
+            .collect();
+        let about = if self.about.is_empty() {
+            format!("{} command line", self.name)
+        } else {
+            self.about.clone()
+        };
+        let program = Program {
+            name: &self.name,
+            version: &self.version,
+            about: &about,
+            commands: &commands,
+            exit_status: &[],
+            see_also: &[],
+            date: &self.date,
+            asked: &[],
+        };
+        f(&program, &self.records)
+    }
+}
 
 /// A subcommand, as completions and the man page present it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

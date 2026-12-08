@@ -78,6 +78,8 @@
 
 mod binding;
 mod date;
+mod door;
+pub mod edn;
 mod from_raw;
 mod input;
 mod record;
@@ -89,6 +91,7 @@ pub mod contract;
 
 pub use binding::{Arg, Env};
 pub use date::ReviewDate;
+pub use door::{door_opens, door_record, with_door, DOOR, DOOR_RENDERINGS, DOOR_SUMMARY};
 pub use from_raw::{FromRaw, LogLevel, Tristate};
 pub use input::{Input, NoCommand};
 pub use record::{

@@ -299,5 +299,6 @@ pub fn check_unique(records: &[Record]) -> Vec<String> {
             claim("flag", l, &r.key, &mut args);
         }
     }
+    problems.extend(crate::door::claims_of_the_door(records));
     problems
 }

@@ -1,6 +1,14 @@
 # Changelog
 
 All notable changes to argenv are documented here.
+## [0.5.0]
+
+
+### Features
+- A program renders its own surface through its argenv door, the contract as EDN too ([#56](https://github.com/argenv-opencommons/argenv/pull/56)) **[BREAKING]** ([d69d018])
+
+
+
 ## [0.4.0]
 
 

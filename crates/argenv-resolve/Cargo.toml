@@ -19,7 +19,7 @@ name = "argenv-resolve-mock"
 path = "tests/fixtures/mock.rs"
 
 [dependencies]
-argenv = { path = "../argenv", version = "0.5" }
+argenv = { path = "../argenv", version = "0.6" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 

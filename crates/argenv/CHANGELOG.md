@@ -1,6 +1,14 @@
 # Changelog
 
 All notable changes to argenv are documented here.
+## [0.6.0]
+
+
+### Features
+- Commands in the contract, each with its answer written as --answer-as says ([#61](https://github.com/argenv-opencommons/argenv/pull/61)) **[BREAKING]** ([fe918d1])
+
+
+
 ## [0.5.0]
 
 

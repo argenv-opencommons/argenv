@@ -16,3 +16,4 @@
 {"id":"g-20261208-175058","at":"2026-12-08T17:50:58Z","by":"mll","kind":"docs","summary":"commands derive from the contract; the answer's form is --answer-as"}
 {"id":"g-20261208-175737","at":"2026-12-08T17:57:37Z","by":"mll","kind":"docs","summary":"the changelog's template is queued after the output contract"}
 {"id":"g-20261208-180920","at":"2026-12-08T18:09:20Z","by":"mll","kind":"feat","summary":"commands in the contract, each with its answer written as --answer-as says","breaking":"generate::Surface gains a commands field; every contract! carries --answer-as; door::Format gains Text","advances":"backlog:argenv-output-contract backlog:commands-only-from-scoped-inputs"}
+{"id":"g-20261208-181557","at":"2026-12-08T18:15:57Z","by":"mll","kind":"docs","summary":"the changelog needs no template of its own; three signs filed"}

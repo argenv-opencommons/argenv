@@ -1,37 +1,61 @@
 //! The surface of the door fixture, shared by the program (`door.rs`) and its test
 //! (`tests/door.rs`), so the test knows what the program declares without reading its output.
+use argenv_resolve::schemars::JsonSchema;
 use argenv_resolve::*;
+use serde::Serialize;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Command {
-    Build,
-    Clean,
+/// What `build` answers with.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(crate = "argenv_resolve::schemars")]
+pub struct Built {
+    /// What was built.
+    pub target: String,
+    /// The files it made.
+    pub files: Vec<Made>,
 }
 
-impl Command {
-    pub const TOKENS: &'static [&'static str] = &["build", "clean"];
+/// One file `build` made.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(crate = "argenv_resolve::schemars")]
+pub struct Made {
+    pub path: String,
+    pub bytes: u64,
 }
 
-impl FromRaw for Command {
-    fn from_raw(s: &str) -> Option<Command> {
-        Some(match s.trim() {
-            "build" => Command::Build,
-            "clean" => Command::Clean,
-            _ => return None,
-        })
+/// What `clean` answers with.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[schemars(crate = "argenv_resolve::schemars")]
+pub struct Cleaned {
+    pub removed: u32,
+}
+
+impl Built {
+    /// The answer the fixture gives for `build TARGET`.
+    pub fn of(target: &str) -> Built {
+        Built {
+            target: target.to_string(),
+            files: vec![
+                Made {
+                    path: format!("{target}/out.bin"),
+                    bytes: 1024,
+                },
+                Made {
+                    path: format!("{target}/out.map"),
+                    bytes: 12,
+                },
+            ],
+        }
     }
 }
 
 contract! {
-    COMMAND: Command = Input {
-        key:     "command",
-        ty:      Type::Enum,
-        allowed: Command::TOKENS,
-        arg:     Some(Arg::positional(0)),
-        summary: "What to do.",
-        ..Input::EMPTY
-    };
+    // The contract's only declaration of commands: the enum `Command`, the dispatch positional
+    // and its parsing are derived from it.
+    commands Command {
+        Build => BUILD: Built = "build", "Build the target.";
+        // A command no input is scoped to: in the contract, it is in the man page and completions.
+        Clean => CLEAN: Cleaned = "clean", "Remove what was built.";
+    }
 
     LOG_LEVEL: LogLevel = Input {
         key:     "log_level",
@@ -44,8 +68,8 @@ contract! {
         ..Input::EMPTY
     };
 
-    // A program of its own `--format`, as tad, osfact, layer and attended have: the door's
-    // `--format` must not collide with it.
+    // A program of its own `--format`, as tad, osfact, layer and attended have: neither the
+    // door's `--format` nor `--answer-as` collides with it, and it keeps its own meaning.
     FORMAT: String = Input {
         key:     "format",
         ty:      Type::String,

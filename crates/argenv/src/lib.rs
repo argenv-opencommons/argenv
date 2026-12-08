@@ -76,26 +76,39 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod answer_as;
 mod binding;
+mod command;
 mod date;
 mod door;
 pub mod edn;
 mod from_raw;
 mod input;
 mod record;
+pub mod text;
 mod version;
 mod vocabulary;
 
 #[cfg(feature = "contract")]
 pub mod contract;
 
+/// schemars 1, whose `JsonSchema` derive makes a type an [`Answer`] (feature `answers`):
+/// `#[derive(JsonSchema)] #[schemars(crate = "argenv::schemars")]` needs no schemars of one's own.
+#[cfg(feature = "answers")]
+pub use schemars1 as schemars;
+
+pub use answer_as::{
+    answer_as_record, with_answer_as, ANSWER_AS, ANSWER_AS_KEY, ANSWER_AS_SUMMARY, ANSWER_FORMS,
+};
 pub use binding::{Arg, Env};
+pub use command::{check_commands, Answer, Command, CommandRecord, Nothing};
 pub use date::ReviewDate;
 pub use door::{door_opens, door_record, with_door, DOOR, DOOR_RENDERINGS, DOOR_SUMMARY};
 pub use from_raw::{FromRaw, LogLevel, Tristate};
 pub use input::{Input, NoCommand};
 pub use record::{
-    check_unique, document, ArgBinding, EnvBinding, Record, CONTRACT_VERSION, PRECEDENCE,
+    check_unique, document, document_with, ArgBinding, EnvBinding, Record, CONTRACT_VERSION,
+    PRECEDENCE,
 };
 pub use version::{Version, THIS_VERSION};
 pub use vocabulary::{ConfigKeyRef, Deprecation, Since, Stability, Type};

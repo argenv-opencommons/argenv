@@ -111,3 +111,42 @@ where
         self.get_from(resolution).or_else(|| self.default.clone())
     }
 }
+
+/// A command's answer, written by argenv: the program makes the value, argenv renders it as EDN,
+/// JSON or text ([`door::Format`](crate::door::Format)), so no format is written by hand.
+///
+/// Implemented for every [`Command<A>`](argenv::Command) whose answer `A` is `Serialize`, so the
+/// value written is of the type the contract publishes the schema of.
+pub trait CommandAnswerExt<A> {
+    /// `answer` in `format`, ended by a line break.
+    fn render(&self, answer: &A, format: crate::door::Format) -> String;
+
+    /// Write `answer` on standard output as the invocation's `--answer-as` says
+    /// ([`crate::ANSWER_AS`]), text when it says nothing. A reader that stops early (`| head`) is
+    /// no failure.
+    fn answer(&self, answer: &A, resolved: &Resolution) -> std::io::Result<()>;
+}
+
+/// The form `resolved` asks answers to be written as: its `--answer-as`, else text.
+pub fn answer_as(resolved: &Resolution) -> crate::door::Format {
+    resolved
+        .raw(crate::ANSWER_AS_KEY)
+        .and_then(|word| crate::door::Format::parse(word.trim()))
+        .unwrap_or(crate::door::Format::Text)
+}
+
+impl<A: serde::Serialize> CommandAnswerExt<A> for argenv::Command<A> {
+    fn render(&self, answer: &A, format: crate::door::Format) -> String {
+        let value = serde_json::to_value(answer).unwrap_or_else(|e| {
+            panic!(
+                "the answer of `{}` cannot be written as a value: {e}",
+                self.name
+            )
+        });
+        format.write(&value)
+    }
+
+    fn answer(&self, answer: &A, resolved: &Resolution) -> std::io::Result<()> {
+        crate::door::write_out(&self.render(answer, answer_as(resolved)))
+    }
+}

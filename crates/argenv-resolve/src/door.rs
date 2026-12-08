@@ -17,9 +17,13 @@
 //! `argenv contract` is the door's even in a program with a `--format` of its own. A program whose
 //! first positional takes any word has no door ([`crate::door_opens`]): `grep argenv FILE` searches.
 //!
+//! The door renders the program's surface; what a command answers is written as its
+//! `--answer-as` says ([`crate::ANSWER_AS`], [`CommandAnswerExt`](crate::CommandAnswerExt)).
+//!
 //! [`Asked`]: crate::generate::Asked
 use crate::generate::{self, Command, GenerateError, Program, Shell};
-use crate::{door_opens, edn, with_door, Record, DOOR, DOOR_SUMMARY};
+use crate::{door_opens, edn, with_door, CommandRecord, Record, DOOR, DOOR_SUMMARY};
+use serde_json::Value;
 
 /// What a question at the door asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,14 +39,17 @@ pub enum Rendering {
     Completions(Shell),
 }
 
-/// How the contract is written.
+/// How a value is written: the contract as JSON or EDN, a command's answer as any of the three
+/// ([`crate::ANSWER_FORMS`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Format {
-    /// JSON, the published schema's form; the default.
+    /// JSON, the published schema's form; the contract's default.
     Json,
     /// EDN, the same value as maps, vectors and keywords ([`crate::edn`]).
     Edn,
+    /// Lines a person reads ([`crate::text`]); an answer's default. Not a form of the contract.
+    Text,
 }
 
 /// The door's grammar, for a question it does not understand.
@@ -77,9 +84,11 @@ impl Rendering {
         let question = |what: String| Err(DoorError::Question(what));
         match words.as_slice() {
             ["contract"] => Ok(Rendering::Contract(Format::Json)),
-            ["contract", "--format", format] => Format::parse(format).map(Rendering::Contract),
+            ["contract", "--format", format] => {
+                Format::of_contract(format).map(Rendering::Contract)
+            }
             ["contract", flag] if flag.starts_with("--format=") => {
-                Format::parse(&flag["--format=".len()..]).map(Rendering::Contract)
+                Format::of_contract(&flag["--format=".len()..]).map(Rendering::Contract)
             }
             ["usage"] => Ok(Rendering::Usage),
             ["man"] => Ok(Rendering::Man),
@@ -97,13 +106,35 @@ impl Rendering {
 }
 
 impl Format {
-    fn parse(word: &str) -> Result<Format, DoorError> {
+    /// The format a word names: `edn`, `json` or `text` ([`crate::ANSWER_FORMS`]).
+    pub fn parse(word: &str) -> Option<Format> {
         match word {
-            "json" => Ok(Format::Json),
-            "edn" => Ok(Format::Edn),
-            other => Err(DoorError::Question(format!(
-                "the contract is written as edn or json, not `{other}`"
+            "json" => Some(Format::Json),
+            "edn" => Some(Format::Edn),
+            "text" => Some(Format::Text),
+            _ => None,
+        }
+    }
+
+    fn of_contract(word: &str) -> Result<Format, DoorError> {
+        match Format::parse(word) {
+            Some(Format::Text) | None => Err(DoorError::Question(format!(
+                "the contract is written as edn or json, not `{word}`"
             ))),
+            Some(format) => Ok(format),
+        }
+    }
+
+    /// `value` written in this format, ended by a line break.
+    pub fn write(self, value: &Value) -> String {
+        match self {
+            Format::Json => {
+                let mut text = serde_json::to_string_pretty(value).expect("a value serialises");
+                text.push('\n');
+                text
+            }
+            Format::Edn => edn::write(value),
+            Format::Text => crate::text::write(value),
         }
     }
 }
@@ -117,8 +148,27 @@ pub fn render(
     records: &[Record],
     rendering: Rendering,
 ) -> Result<String, GenerateError> {
+    render_with(program, records, &[], rendering)
+}
+
+/// [`render`], with the program's commands and what each answers with: in the contract, and,
+/// with their summaries, in the man page and completions.
+pub fn render_with(
+    program: &Program<'_>,
+    records: &[Record],
+    declared: &[CommandRecord],
+    rendering: Rendering,
+) -> Result<String, GenerateError> {
     let records = with_door(records.to_vec());
     let mut commands: Vec<Command<'_>> = program.commands.to_vec();
+    for c in declared {
+        if !commands.iter().any(|known| known.name == c.name) {
+            commands.push(Command {
+                name: &c.name,
+                summary: c.summary.as_deref().unwrap_or(""),
+            });
+        }
+    }
     if door_opens(&records) && !commands.iter().any(|c| c.name == DOOR) {
         commands.push(Command {
             name: DOOR,
@@ -132,16 +182,7 @@ pub fn render(
     Ok(match rendering {
         Rendering::Contract(format) => {
             let source = format!("{}@{}", program.name, program.version);
-            let document = crate::document(&source, &records);
-            match format {
-                Format::Json => {
-                    let mut text =
-                        serde_json::to_string_pretty(&document).expect("a document serialises");
-                    text.push('\n');
-                    text
-                }
-                Format::Edn => edn::write(&document),
-            }
+            format.write(&crate::document_with(&source, declared, &records))
         }
         Rendering::Usage => generate::usage(&records),
         Rendering::Man => generate::man_page(&program, &records)?,
@@ -156,13 +197,23 @@ pub fn answer(
     records: &[Record],
     words: &[String],
 ) -> Option<Result<String, DoorError>> {
+    answer_with(program, records, &[], words)
+}
+
+/// [`answer`], with the program's commands ([`render_with`]).
+pub fn answer_with(
+    program: &Program<'_>,
+    records: &[Record],
+    declared: &[CommandRecord],
+    words: &[String],
+) -> Option<Result<String, DoorError>> {
     let (first, rest) = words.split_first()?;
     if first != DOOR || !door_opens(records) {
         return None;
     }
     Some(
         Rendering::parse(rest)
-            .and_then(|r| render(program, records, r).map_err(DoorError::Generate)),
+            .and_then(|r| render_with(program, records, declared, r).map_err(DoorError::Generate)),
     )
 }
 
@@ -170,25 +221,23 @@ pub fn answer(
 /// status 0, 2 for a question the door does not know, or 1 when the surface cannot be rendered.
 /// Otherwise return, and the program runs as itself.
 pub fn open(program: &Program<'_>, records: &[Record]) {
+    open_with(program, records, &[]);
+}
+
+/// [`open`], with the program's commands ([`render_with`]).
+pub fn open_with(program: &Program<'_>, records: &[Record], declared: &[CommandRecord]) {
     let words: Vec<String> = std::env::args().skip(1).collect();
-    let Some(answer) = answer(program, records, &words) else {
+    let Some(answer) = answer_with(program, records, declared, &words) else {
         return;
     };
     match answer {
-        Ok(text) => {
-            let mut out = std::io::stdout().lock();
-            match std::io::Write::write_all(&mut out, text.as_bytes())
-                .and_then(|()| std::io::Write::flush(&mut out))
-            {
-                Ok(()) => std::process::exit(0),
-                // A reader that stops early (`| head`) is no failure of the door's.
-                Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => std::process::exit(0),
-                Err(e) => {
-                    eprintln!("{} {DOOR}: cannot write the answer: {e}", program.name);
-                    std::process::exit(1);
-                }
+        Ok(text) => match write_out(&text) {
+            Ok(()) => std::process::exit(0),
+            Err(e) => {
+                eprintln!("{} {DOOR}: cannot write the answer: {e}", program.name);
+                std::process::exit(1);
             }
-        }
+        },
         Err(e) => {
             eprintln!("{} {DOOR}: {e}", program.name);
             std::process::exit(match e {
@@ -196,6 +245,17 @@ pub fn open(program: &Program<'_>, records: &[Record]) {
                 DoorError::Generate(_) => 1,
             });
         }
+    }
+}
+
+/// `text` on standard output, flushed. A reader that stops early (`| head`) is no failure.
+pub(crate) fn write_out(text: &str) -> std::io::Result<()> {
+    let mut out = std::io::stdout().lock();
+    match std::io::Write::write_all(&mut out, text.as_bytes())
+        .and_then(|()| std::io::Write::flush(&mut out))
+    {
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => Ok(()),
+        done => done,
     }
 }
 
@@ -212,6 +272,13 @@ mod tests {
             }
             assert!(Rendering::parse(&words).is_ok(), "{word}");
             assert!(USAGE.contains(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn every_answer_form_is_a_format() {
+        for form in crate::ANSWER_FORMS {
+            assert!(Format::parse(form).is_some(), "{form}");
         }
     }
 

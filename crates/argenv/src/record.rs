@@ -259,13 +259,23 @@ impl Record {
 /// `source` identifies the emitting project and revision (e.g. `"myapp@a1b2c3d"`)
 /// and should be stamped by the build, not typed by hand.
 pub fn document(source: &str, records: &[Record]) -> Value {
-    serde_json::json!({
+    document_with(source, &[], records)
+}
+
+/// [`document`], with the program's declared commands and what each answers with
+/// ([`crate::Command`]); left out when there are none, so such a document is [`document`]'s.
+pub fn document_with(source: &str, commands: &[crate::CommandRecord], records: &[Record]) -> Value {
+    let mut doc = serde_json::json!({
         "contract_version": CONTRACT_VERSION,
         "source": source,
         "generated": now_iso(),
         "precedence": PRECEDENCE,
         "inputs": records,
-    })
+    });
+    if !commands.is_empty() {
+        doc["commands"] = serde_json::json!(commands);
+    }
+    doc
 }
 
 /// Problems that only exist across a whole model: two inputs claiming the same

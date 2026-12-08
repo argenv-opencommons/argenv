@@ -84,6 +84,40 @@
   },
   "description": "A declared, machine-readable contract for a program's invocation surface: its argument vector and its environment.",
   "properties": {
+    "commands": {
+      "description": "The program's commands, declared on their own, and what each answers with. Absent when the program declares none; its commands are then the ones its inputs are scoped to.",
+      "items": {
+        "additionalProperties": true,
+        "description": "One command of the program, and what it answers with.",
+        "properties": {
+          "answers": {
+            "description": "The JSON Schema (draft 2020-12) every answer of the command conforms to, as written in JSON; absent when it answers with nothing. Its EDN and text forms are the same value.",
+            "type": [
+              "object",
+              "boolean"
+            ]
+          },
+          "name": {
+            "description": "The word typed to run the command; the dispatch input allows it.",
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "type": "string"
+          },
+          "summary": {
+            "description": "One line saying what the command does.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "Command",
+        "type": "object"
+      },
+      "type": "array"
+    },
     "contract_version": {
       "const": 1,
       "description": "Major version of this contract format.",

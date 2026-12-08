@@ -15,11 +15,15 @@ authors.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
 schemars = { workspace = true, optional = true }
+schemars1 = { version = "1", package = "schemars", optional = true }
 
 [features]
 default = []
 # Enables `contract::json_schema()` — the cross-language JSON Schema emission.
 contract = ["dep:schemars"]
+# Enables `Answer` for every type deriving `schemars::JsonSchema` (schemars 1, re-exported as
+# `argenv::schemars`): a command declares the type it answers with, and its schema is published.
+answers = ["dep:schemars1"]
 
 [package.metadata.docs.rs]
 all-features = true

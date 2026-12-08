@@ -98,7 +98,11 @@ fn the_json_contract_is_the_programs_document() {
     let answered: Value =
         serde_json::from_str(&stdout(&ask(&["argenv", "contract", "--format", "json"])))
             .expect("JSON");
-    let expected = argenv::document(&format!("{PROGRAM}@{VERSION}"), &Contract::records());
+    let expected = argenv::document_with(
+        &format!("{PROGRAM}@{VERSION}"),
+        &Contract::commands(),
+        &Contract::records(),
+    );
     assert_eq!(timeless(answered), timeless(expected));
 }
 
@@ -190,8 +194,159 @@ fn a_wrong_question_at_the_door_is_refused_with_status_2() {
 
 #[test]
 fn the_program_still_runs_as_itself() {
-    assert_eq!(stdout(&ask(&["build", "here"])), "build Some(\"here\")\n");
-    assert_eq!(stdout(&ask(&["--format", "x", "clean"])), "clean\n");
+    assert_eq!(stdout(&ask(&[])), "nothing to do\n");
+    // Its own `--format` keeps its own meaning beside `--answer-as`.
+    assert_eq!(stdout(&ask(&["--format", "x", "clean"])), "removed\t3\n");
+}
+
+// ---------------------------------------------------------------------------------------
+// the output contract: each command declares what it answers with, written as `--answer-as` says
+
+/// The answer `build here` gives, as the value the program wrote (`door_contract::Built::of`).
+fn built_here() -> Value {
+    serde_json::to_value(door_contract::Built::of("here")).unwrap()
+}
+
+#[test]
+fn an_answer_as_json_reads_back_equal_to_the_value() {
+    let out = stdout(&ask(&["--answer-as", "json", "build", "here"]));
+    assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), built_here());
+}
+
+#[test]
+fn an_answer_as_edn_reads_back_equal_to_the_value() {
+    let out = stdout(&ask(&["build", "here", "--answer-as=edn"]));
+    assert!(out.starts_with("{:files ["), "{out}");
+    assert_eq!(argenv::edn::read(&out).unwrap(), built_here());
+}
+
+#[test]
+fn an_answer_as_text_is_lines_a_person_reads() {
+    // The default, when `--answer-as` says nothing.
+    let out = stdout(&ask(&["build", "here"]));
+    assert_eq!(
+        out,
+        "files\t[{\"bytes\":1024,\"path\":\"here/out.bin\"},{\"bytes\":12,\"path\":\"here/out.map\"}]\n\
+         target\there\n"
+    );
+    assert_eq!(
+        stdout(&ask(&["clean", "--answer-as", "text"])),
+        "removed\t3\n"
+    );
+}
+
+#[test]
+fn answer_as_is_declared_in_the_contract_and_shown_like_any_input() {
+    let doc: Value = serde_json::from_str(&stdout(&ask(&["argenv", "contract"]))).unwrap();
+    let answer_as = doc["inputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["key"] == "answer_as")
+        .expect("--answer-as is declared");
+    assert_eq!(answer_as["arg"]["long"], "answer-as");
+    assert_eq!(
+        answer_as["allowed"],
+        serde_json::json!(["edn", "json", "text"])
+    );
+    assert!(stdout(&ask(&["argenv", "usage"])).contains("--answer-as <FORM>"));
+    assert!(stdout(&ask(&["argenv", "completions", "bash"])).contains("--answer-as"));
+}
+
+#[test]
+fn a_form_answer_as_does_not_know_is_refused() {
+    let out = ask(&["clean", "--answer-as", "yaml"]);
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    let out = ask(&["argenv", "contract", "--format", "text"]);
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn the_contract_carries_each_commands_answer_schema() {
+    let json: Value = serde_json::from_str(&stdout(&ask(&["argenv", "contract"]))).unwrap();
+    let edn = argenv::edn::read(&stdout(&ask(&["argenv", "contract", "--format", "edn"]))).unwrap();
+    for doc in [&json, &edn] {
+        let commands = doc["commands"].as_array().expect("commands are declared");
+        let names: Vec<&str> = commands
+            .iter()
+            .map(|c| c["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["build", "clean"]);
+        assert_eq!(commands[0]["summary"], "Build the target.");
+        assert_eq!(commands[0]["answers"]["type"], "object");
+        assert_eq!(
+            commands[1]["answers"]["properties"]["removed"]["type"],
+            "integer"
+        );
+    }
+    assert_eq!(timeless(json), timeless(edn));
+}
+
+/// `instance` validated against `schema` by boon, a JSON Schema engine of its own, so the
+/// schema is not judged by the code that made it.
+fn conforms(schema: &Value, instance: &Value) -> Result<(), String> {
+    let mut schemas = boon::Schemas::new();
+    let mut compiler = boon::Compiler::new();
+    compiler
+        .add_resource("urn:argenv:answer", schema.clone())
+        .map_err(|e| e.to_string())?;
+    let index = compiler
+        .compile("urn:argenv:answer", &mut schemas)
+        .map_err(|e| e.to_string())?;
+    schemas.validate(instance, index).map_err(|e| e.to_string())
+}
+
+#[test]
+fn the_published_answer_schema_validates_the_json_answer() {
+    let doc: Value = serde_json::from_str(&stdout(&ask(&["argenv", "contract"]))).unwrap();
+    let build = &doc["commands"][0]["answers"];
+    let clean = &doc["commands"][1]["answers"];
+    let built: Value =
+        serde_json::from_str(&stdout(&ask(&["build", "here", "--answer-as", "json"]))).unwrap();
+    let cleaned: Value =
+        serde_json::from_str(&stdout(&ask(&["clean", "--answer-as", "json"]))).unwrap();
+    assert_eq!(conforms(build, &built), Ok(()));
+    assert_eq!(conforms(clean, &cleaned), Ok(()));
+    // And it is a schema that refuses: one command's answer is not the other's.
+    assert!(conforms(build, &cleaned).is_err());
+    assert!(conforms(clean, &serde_json::json!({"removed": "three"})).is_err());
+}
+
+#[test]
+fn the_contract_with_commands_passes_the_argenv_check() {
+    let path = contract_file("check");
+    let out = argenv(&["check", path.to_str().unwrap()]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+// ---------------------------------------------------------------------------------------
+// gap commands-only-from-scoped-inputs: a command no input is scoped to
+
+#[test]
+fn a_command_with_no_scoped_input_is_in_the_man_page() {
+    let man = stdout(&ask(&["argenv", "man"]));
+    assert!(man.contains("\\fBclean\\fR"), "{man}");
+    assert!(man.contains("Remove what was built."), "{man}");
+}
+
+#[test]
+fn a_command_with_no_scoped_input_is_offered_by_every_shell() {
+    for shell in ["bash", "zsh", "fish", "nushell"] {
+        let completions = stdout(&ask(&["argenv", "completions", shell]));
+        assert!(completions.contains("clean"), "{shell}: {completions}");
+    }
+    let fish = stdout(&ask(&["argenv", "completions", "fish"]));
+    assert!(
+        fish.lines()
+            .any(|l| l.contains("-a 'clean'") || l.contains("-a clean")),
+        "{fish}"
+    );
+    assert!(fish.contains("Remove what was built."), "{fish}");
 }
 
 #[test]

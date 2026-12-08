@@ -50,7 +50,7 @@ mod nushell;
 mod usage;
 mod zsh;
 
-use crate::Record;
+use crate::{CommandRecord, Record};
 
 pub use bash::bash;
 pub use fish::fish;
@@ -78,12 +78,15 @@ pub struct Surface {
     pub date: String,
     /// Its inputs.
     pub records: Vec<Record>,
+    /// Its commands, declared on their own ([`argenv::Command`]); may be empty.
+    pub commands: Vec<CommandRecord>,
 }
 
 impl Surface {
-    /// The subcommands the records mention, in the order they first mention them.
+    /// The names of its commands: the declared ones, in their order, then any other the records
+    /// mention, in the order they first mention them.
     pub fn commands(&self) -> Vec<&str> {
-        let mut commands: Vec<&str> = Vec::new();
+        let mut commands: Vec<&str> = self.commands.iter().map(|c| c.name.as_str()).collect();
         for command in self.records.iter().flat_map(|r| &r.subcommands) {
             if !commands.contains(&command.as_str()) {
                 commands.push(command);
@@ -102,7 +105,11 @@ impl Surface {
                 summary: if name == crate::DOOR {
                     crate::DOOR_SUMMARY
                 } else {
-                    ""
+                    self.commands
+                        .iter()
+                        .find(|c| c.name == name)
+                        .and_then(|c| c.summary.as_deref())
+                        .unwrap_or("")
                 },
             })
             .collect();

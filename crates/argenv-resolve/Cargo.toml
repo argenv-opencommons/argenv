@@ -23,5 +23,10 @@ argenv = { path = "../argenv", version = "0.5" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
+[features]
+default = []
+# A command declares the type it answers with (`argenv/answers`).
+answers = ["argenv/answers"]
+
 [package.metadata.docs.rs]
 all-features = true

@@ -66,7 +66,7 @@ paths and no personal settings.
 `Ctrl+Shift+P` → *Run Test Task* for the suite) run the **same commands as CI,
 verbatim**. There is no second way of building or testing the project: a task and
 the equivalent terminal line do the same thing. If one changes, change both —
-`.github/workflows/ci.yml` is the other copy.
+the `Makefile`'s land-check targets are the other copy (CI runs only those).
 
 **Debugging.** For a single test, use the `Debug` lens rust-analyzer puts above
 it: the configuration is generated for exactly that test, so there is nothing to
@@ -95,11 +95,10 @@ a foreign JSON Schema engine *does* with it — so the schema is not marked by t
 code that produced it.
 
 ```sh
-cargo run -q -p argenv --example consumer > /tmp/example.json
-python3 dev/conformance.py /tmp/example.json api/v1/example.json
+make land-check-conformance
 ```
 
-CI runs that same file. It lives here rather than inside the workflow because an
+CI runs that same target. It lives here rather than inside the workflow because an
 embedded copy drifts the moment the model changes, and a workflow that has
 drifted only tells you on push — which is exactly how it first broke.
 

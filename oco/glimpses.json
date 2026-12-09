@@ -21,3 +21,4 @@
 {"id":"g-20261208-193454","at":"2026-12-08T19:34:54Z","by":"mll","kind":"docs","summary":"Release PRs' held runs are approved by the author's gh login; land is to do it"}
 {"id":"g-20261209-002933","at":"2026-12-09T00:29:33Z","by":"mll","kind":"docs","summary":"ideal-agent's land --manual is a fourth face of argenv-open-lists: a repeated free flag"}
 {"id":"g-20261209-004311","at":"2026-12-09T00:43:11Z","by":"mll","kind":"docs","summary":"checks-declared-once carried into argenv's backlog as next, with argenv's differences"}
+{"id":"g-20261209-022113","at":"2026-12-09T02:21:13Z","by":"mll","kind":"ci","summary":"argenv's checks declared once, in the Makefile's land-check; CI jobs run only make","advances":"backlog:checks-declared-once","touches":"decisions:2026-12-09-checks-declared-once backlog:conformance-without-python backlog:checks-declared-once session_log:2026-12-09-checks-declared-once-built"}

@@ -12,13 +12,12 @@ partial-friendly.
 ```sh
 cargo build --workspace --all-features
 cargo test  --workspace --all-features
-cargo fmt --all -- --check
-cargo clippy --workspace --all-features --all-targets -- -D warnings
-
-# the third-party schema check CI runs — the same file, not a copy of it
-cargo run -q -p argenv --example consumer > /tmp/example.json
-python3 dev/conformance.py /tmp/example.json api/v1/example.json
 ```
+
+The checks a change must pass are declared once, in the `Makefile`: `make land-check`
+runs them, and each CI job runs only its own part of it (`make land-check-build`,
+`land-check-msrv`, `land-check-conformance`, `land-check-integration`). `land-check-msrv`
+needs rustc 1.75 on the path and is not yet part of `land-check`.
 
 ## The test suite is the specification
 

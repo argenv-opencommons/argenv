@@ -23,3 +23,4 @@
 {"id":"g-20261209-004311","at":"2026-12-09T00:43:11Z","by":"mll","kind":"docs","summary":"checks-declared-once carried into argenv's backlog as next, with argenv's differences"}
 {"id":"g-20261209-022113","at":"2026-12-09T02:21:13Z","by":"mll","kind":"ci","summary":"argenv's checks declared once, in the Makefile's land-check; CI jobs run only make","advances":"backlog:checks-declared-once","touches":"decisions:2026-12-09-checks-declared-once backlog:conformance-without-python backlog:checks-declared-once session_log:2026-12-09-checks-declared-once-built"}
 {"id":"g-20261209-121543","at":"2026-12-09T12:15:43Z","by":"mll","kind":"docs","summary":"releases-made-locally carried into argenv's backlog from one-research, next"}
+{"id":"g-20261209-121943","at":"2026-12-09T12:19:43Z","by":"mll","kind":"docs","summary":"AGENTS.md names argenv's owner session, lc-a-o--lane-coordinator--argenv--owner"}

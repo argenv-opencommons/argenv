@@ -26,3 +26,4 @@
 {"id":"g-20261209-121943","at":"2026-12-09T12:19:43Z","by":"mll","kind":"docs","summary":"AGENTS.md names argenv's owner session, lc-a-o--lane-coordinator--argenv--owner"}
 {"id":"g-20261209-122411","at":"2026-12-09T12:24:11Z","by":"mll","kind":"docs","summary":"Sign: argenv-resolve's generate test failed once under land-check, not reproduced"}
 {"id":"g-20261209-124249","at":"2026-12-09T12:42:49Z","by":"mll","kind":"ci","summary":"argenv is released by land on the lab machine; release-plz.yml goes","advances":"backlog:releases-made-locally"}
+{"id":"g-20261209-124610","at":"2026-12-09T12:46:10Z","by":"mll","kind":"docs","summary":"releases-made-locally waits on the crates.io token and the next crate change","advances":"backlog:releases-made-locally"}

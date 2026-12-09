@@ -15,8 +15,8 @@ updates:
           - "minor"
           - "patch"
 
-  # Keep the CI/release workflow actions themselves up to date —
-  # checkout, rust-toolchain, release-plz-action, and the PR-title
+  # Keep the CI workflow actions themselves up to date —
+  # checkout, rust-toolchain, and the PR-title
   # checker included.
   - package-ecosystem: "github-actions"
     directory: "/"

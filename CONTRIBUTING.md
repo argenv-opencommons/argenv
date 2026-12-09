@@ -41,6 +41,15 @@ A new rule lands with a test named after it. If a test name would not make sense
 as a sentence in the README, the behaviour probably needs rethinking rather than
 documenting.
 
+## Releasing
+
+Releases are made on the lab machine by `land`, not by a GitHub workflow (decision
+2026-12-09-releases-made-locally). After a change lands, `land` runs `release-plz release-pr`.
+The release PR it opens is landed like any other change. Then `release-plz release` makes the
+tags and the GitHub release, and publishes to crates.io. `release-plz.toml` says what is
+released; `land --release` makes a release on its own. The crates.io token is placed once by
+the author with `cargo login`.
+
 ## Regenerating the schema
 
 The schema is generated. Never edit `schema/*.json` by hand:

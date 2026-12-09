@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to argenv are documented here.
+## [0.6.1](https://github.com/argenv-opencommons/argenv/compare/argenv-resolve-v0.6.0...argenv-resolve-v0.6.1) - 2026-12-09
+
+### Added
+
+- the man page lists every declared environment variable ([#75](https://github.com/argenv-opencommons/argenv/pull/75))
+
 ## [0.6.0]
 
 

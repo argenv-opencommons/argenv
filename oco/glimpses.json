@@ -30,3 +30,4 @@
 {"id":"g-20261209-130303","at":"2026-12-09T13:03:03Z","by":"mll","kind":"docs","summary":"The author placed the crates.io token: the first local release waits on a crate change"}
 {"id":"g-20261209-132338","at":"2026-12-09T13:23:38Z","by":"mll","kind":"docs","summary":"The man page lists every declared environment name; the author's door redesign saved"}
 {"id":"g-20261209-132807","at":"2026-12-09T13:28:07Z","by":"mll","kind":"docs","summary":"First local release proved (0.6.1); the door and call by contract postponed"}
+{"id":"g-20261209-133357","at":"2026-12-09T13:33:57Z","by":"mll","kind":"docs","summary":"argenv is 0BSD: one LICENSE at the root; the MIT and Apache texts go"}

@@ -27,12 +27,6 @@ land-check-build: $(TOOLS)/lychee host-shells
 	cargo fmt --all -- --check
 	@# Relative links in the documentation point at files that exist (offline: no URL is fetched).
 	lychee --offline --no-progress --exclude-path '^\./target/' --exclude-path '^\./brainstorms/' --exclude-path '(^|/)CHANGELOG\.md$$' .
-	@# Each published crate carries its own copy of the license texts: cargo packages a crate from its
-	@# own directory, so a file at the repository root does not travel.
-	cmp LICENSE-MIT crates/argenv/LICENSE-MIT
-	cmp LICENSE-APACHE crates/argenv/LICENSE-APACHE
-	cmp LICENSE-MIT crates/argenv-resolve/LICENSE-MIT
-	cmp LICENSE-APACHE crates/argenv-resolve/LICENSE-APACHE
 	@# --all-targets so a lint that only fires in a test or an example is still a lint.
 	cargo clippy --workspace --all-features --all-targets -- -D warnings
 	@# --all-targets is every target that can hold a test (never --examples, which restricts cargo to

@@ -5,7 +5,6 @@
 [![CI](https://github.com/argenv-opencommons/argenv/actions/workflows/ci.yml/badge.svg)](https://github.com/argenv-opencommons/argenv/actions/workflows/ci.yml)
 [![crates.io](https://img.shields.io/crates/v/argenv.svg)](https://crates.io/crates/argenv)
 [![docs.rs](https://img.shields.io/docsrs/argenv)](https://docs.rs/argenv)
-[![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg)](#license)
 [![API](https://img.shields.io/badge/contract%20API-live-brightgreen.svg)](https://argenv-opencommons.github.io/argenv/)
 
 ```rust
@@ -389,4 +388,4 @@ model.
 
 ## License
 
-MIT OR Apache-2.0, at your option.
+[0BSD](LICENSE).

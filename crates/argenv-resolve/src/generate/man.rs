@@ -1,6 +1,6 @@
 //! A man page, in roff.
 
-use super::{commands, is_plain, model, one_line, GenerateError, Model, Program};
+use super::{commands, environment, is_plain, model, one_line, GenerateError, Model, Program};
 use crate::Record;
 
 /// Text for a roff line: backslashes and hyphens are escaped, and a line may not begin with a
@@ -180,26 +180,38 @@ pub fn man_page(program: &Program<'_>, records: &[Record]) -> Result<String, Gen
         }
     }
 
-    // ENVIRONMENT: every variable, with the flag it is the other door to.
-    let with_env: Vec<_> = flags.iter().filter(|f| !f.env.is_empty()).collect();
-    if !with_env.is_empty() {
+    // ENVIRONMENT: every variable of every input, flag or no flag, with what it sets.
+    let variables = environment(records);
+    if !variables.is_empty() {
         out.push_str(".SH ENVIRONMENT\n");
-        for flag in with_env {
-            let twin = flag
-                .spellings()
-                .iter()
-                .find(|s| s.starts_with("--") && !s.starts_with("--no-"))
-                .cloned();
-            for variable in &flag.env {
-                out.push_str(&format!(".TP\n{}\n", bold(variable)));
-                match &twin {
-                    Some(twin) => out.push_str(&format!(
-                        "The same setting as {}; the flag wins when both are given.\n",
-                        bold(twin)
-                    )),
-                    None => out.push_str(&format!("{}\n", text(&flag.summary))),
-                }
+        for variable in &variables {
+            out.push_str(&format!(".TP\n{}\n", bold(&variable.name)));
+            if !variable.summary.is_empty() {
+                out.push_str(&format!("{}\n", text(&variable.summary)));
             }
+            let mut notes = Vec::new();
+            match &variable.flag {
+                Some(flag) => notes.push(format!(
+                    "Also the flag {}; the flag wins when both are given.",
+                    bold(flag)
+                )),
+                None => notes.push(format!("Input: {}.", bold(&variable.key))),
+            }
+            if let Some(default) = &variable.default {
+                notes.push(format!("Default: {}.", bold(default)));
+            }
+            if !variable.scope.is_empty() {
+                notes.push(format!(
+                    "Applies to: {}.",
+                    variable
+                        .scope
+                        .iter()
+                        .map(|s| bold(s))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+            out.push_str(&format!(".br\n{}\n", notes.join(" ")));
         }
     }
 

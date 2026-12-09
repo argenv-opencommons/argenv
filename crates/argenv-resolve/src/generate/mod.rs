@@ -353,6 +353,65 @@ pub(crate) fn one_line(text: &str) -> String {
         .join(" ")
 }
 
+/// The declared default, as text, for non-boolean inputs.
+fn default_text(record: &Record) -> Option<String> {
+    record.default.as_ref().and_then(|v| match v {
+        serde_json::Value::String(text) => Some(text.clone()),
+        serde_json::Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    })
+}
+
+/// One environment variable an input answers to, reduced to what a man page lists.
+#[derive(Clone, Debug)]
+pub(crate) struct EnvVar {
+    pub name: String,
+    /// The input's key, for the variable of an input that has no flag.
+    pub key: String,
+    /// The flag it is the other door to: the long spelling, else the short one.
+    pub flag: Option<String>,
+    pub summary: String,
+    pub default: Option<String>,
+    /// The subcommands it belongs to; empty means all of them.
+    pub scope: Vec<String>,
+}
+
+/// Every environment variable of every input, in declared order, flag or no flag: an input that
+/// is environment-only has a variable too.
+pub(crate) fn environment(records: &[Record]) -> Vec<EnvVar> {
+    let mut vars = Vec::new();
+    for record in records {
+        let flag = record.arg.as_ref().and_then(|arg| {
+            arg.long
+                .as_ref()
+                .filter(|l| is_name(l))
+                .map(|l| format!("--{l}"))
+                .or_else(|| {
+                    arg.short
+                        .as_ref()
+                        .filter(|s| s.chars().count() == 1 && is_name(s))
+                        .map(|s| format!("-{s}"))
+                })
+        });
+        for name in record.env_names().into_iter().filter(|n| is_plain(n)) {
+            vars.push(EnvVar {
+                name: name.to_string(),
+                key: record.key.clone(),
+                flag: flag.clone(),
+                summary: one_line(record.summary.as_deref().unwrap_or("")),
+                default: default_text(record),
+                scope: record
+                    .subcommands
+                    .iter()
+                    .filter(|s| is_name(s))
+                    .cloned()
+                    .collect(),
+            });
+        }
+    }
+    vars
+}
+
 /// The part of the model every shell reads.
 pub(crate) struct Model {
     pub flags: Vec<Flag>,
@@ -418,11 +477,7 @@ pub(crate) fn model(records: &[Record]) -> Model {
             path: record.ty == "path",
             negatable: arg.negatable,
             summary,
-            default: record.default.as_ref().and_then(|v| match v {
-                serde_json::Value::String(text) => Some(text.clone()),
-                serde_json::Value::Number(n) => Some(n.to_string()),
-                _ => None,
-            }),
+            default: default_text(record),
             env: record
                 .env_names()
                 .iter()

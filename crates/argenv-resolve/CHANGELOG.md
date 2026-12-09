@@ -67,8 +67,6 @@ All notable changes to argenv are documented here.
 - **lint:** A flag given to a subcommand it does not belong to is an error; Finding is non_exhaustive ([#31](https://github.com/argenv-opencommons/argenv/pull/31)) **[BREAKING]** ([9ba7dc8])
 
 
-### Miscellaneous
-- Ship the license texts inside every published crate ([#23](https://github.com/argenv-opencommons/argenv/pull/23)) ([3673549])
 
 
 

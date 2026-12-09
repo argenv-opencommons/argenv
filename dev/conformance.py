@@ -5,7 +5,7 @@
 closed sets match the Rust enums. This asserts what a foreign engine *does* with
 it, so the schema is not marked by the code that produced it.
 
-CI runs this file directly, and so can you:
+`make land-check-conformance` runs this file (CI runs that target), and so can you:
 
     python3 dev/conformance.py                     # check the published example
     python3 dev/conformance.py /tmp/example.json   # and a freshly emitted one

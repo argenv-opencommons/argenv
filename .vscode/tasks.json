@@ -2,7 +2,7 @@
   // These are the commands CI runs, verbatim. Nothing here is a parallel way of
   // building or testing the project — running a task and running the same line
   // in the terminal do the same thing. If a command changes here, it changes in
-  // .github/workflows/ci.yml too.
+  // the Makefile's land-check targets too (CI runs only those).
   "version": "2.0.0",
   "tasks": [
     {
@@ -57,7 +57,7 @@
       "label": "conformance",
       "detail": "validate the schema with a third-party engine, as CI does",
       "type": "shell",
-      "command": "cargo run -q -p argenv --example consumer > /tmp/example.json && python3 dev/conformance.py /tmp/example.json api/v1/example.json",
+      "command": "make land-check-conformance",
       "problemMatcher": [],
       "presentation": { "clear": true }
     },

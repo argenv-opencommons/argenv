@@ -1,5 +1,11 @@
 name: CI
 
+# The checks are declared once, in the Makefile (decision 2026-12-09-checks-declared-once): each job
+# below runs only its own make target, and land-check is all of them but
+# land-check-msrv, which needs Rust 1.75 (the Makefile says why). The job names are the checks
+# main's branch protection requires, so they stay as they are.
+# Every job has a timeout: a download that stalls must fail it, not hold it for hours.
+
 on:
   push:
     branches: [main]
@@ -13,110 +19,40 @@ jobs:
   test:
     name: build, test, lint
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-
-      - name: Format
-        run: cargo fmt --all -- --check
-
-      - name: Documentation links point at files that exist
-        run: python3 dev/check-links.py
-
-      # Each published crate carries its own copy of the license texts (cargo packages a
-      # crate from its own directory, so a file at the repository root does not travel).
-      - name: License files are identical in every published crate
-        run: |
-          for crate in crates/argenv crates/argenv-resolve; do
-            cmp LICENSE-MIT "$crate/LICENSE-MIT"
-            cmp LICENSE-APACHE "$crate/LICENSE-APACHE"
-          done
-
-      # --all-targets so tests and examples are linted too: a lint that only
-      # fires in a test target is still a lint.
-      - name: Clippy
-        run: cargo clippy --workspace --all-features --all-targets -- -D warnings
-
-      # `--all-targets` is every target that can hold a test: the library and binary unit
-      # tests, `tests/*.rs` (the specification: scenario, declaration, reading, linting,
-      # document, schema, cli, integration), the examples and their own tests, and the
-      # mock program. It must not be `--examples`: that flag *restricts* cargo to the
-      # examples, which is what this step did before, so none of the specification ran.
-      # The generators emit shell code, so they are tested in the real shells. nushell is not
-      # packaged for Ubuntu: it is downloaded at a pinned version.
-      - name: Install the shells and groff for the generator tests
-        # A download that stalls must fail the step, not hold the job for hours.
-        timeout-minutes: 10
-        run: |
-          # Only what the tests run. `groff` alone drags in ImageMagick, Ghostscript and fonts
-          # through its recommends (40 packages), and a stalled mirror download of one of those
-          # held a job for ten minutes; `groff-base` is the formatter itself.
-          apt="sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30"
-          $apt update
-          $apt install -y --no-install-recommends fish zsh groff-base
-          nu_version=0.116.1
-          nu="nu-${nu_version}-x86_64-unknown-linux-musl"
-          curl --fail --silent --show-error --location --retry 5 --retry-delay 3 --max-time 180 \
-            -o "$RUNNER_TEMP/nu.tar.gz" \
-            "https://github.com/nushell/nushell/releases/download/${nu_version}/${nu}.tar.gz"
-          tar xzf "$RUNNER_TEMP/nu.tar.gz" -C "$RUNNER_TEMP"
-          sudo install "$RUNNER_TEMP/${nu}/nu" /usr/local/bin/nu
-          nu --version
-
-      - name: Test
-        env:
-          # a missing shell must fail the tests, not silently skip them
-          ARGENV_REQUIRE_SHELLS: "1"
-        run: cargo test --workspace --all-features --all-targets
-
-      # `--all-targets` does not include documentation tests.
-      - name: Documentation tests
-        run: cargo test --workspace --all-features --doc
-
-      - name: Docs (warnings are errors)
-        run: cargo doc --no-deps -p argenv -p argenv-resolve --all-features
-        env:
-          RUSTDOCFLAGS: -D warnings
+      - run: make land-check-build
 
   msrv:
     name: minimum supported Rust version
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.75.0
-      - run: cargo build --workspace --all-features
+      - run: make land-check-msrv
 
   conformance:
     name: independent schema conformance
     runs-on: ubuntu-latest
-    # `cargo test` asserts what the schema *claims*. This job asserts what a
-    # foreign JSON Schema engine *does* with it, so the schema is not marked by
-    # the code that produced it.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-
-      - name: Regenerate the example document
-        run: cargo run -p argenv-resolve --example consumer > /tmp/example.json
-
-      - name: Validate with a third-party engine
-        run: |
-          python3 -m pip install --quiet jsonschema
-          python3 dev/conformance.py /tmp/example.json api/v1/example.json
+      - run: make land-check-conformance
 
   integration:
     name: mock program integration tests
     runs-on: ubuntu-latest
-    # The `test` job's `cargo test --all-targets` already runs this file - it is
-    # broken out as its own job so a failure here reads as "a real feature or
-    # anti-pattern regressed in an actual running program", distinct from a
-    # unit-level assertion failing elsewhere in the workspace.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p argenv-resolve --test integration
+      - run: make land-check-integration

@@ -29,3 +29,4 @@
 {"id":"g-20261209-124610","at":"2026-12-09T12:46:10Z","by":"mll","kind":"docs","summary":"releases-made-locally waits on the crates.io token and the next crate change","advances":"backlog:releases-made-locally"}
 {"id":"g-20261209-130303","at":"2026-12-09T13:03:03Z","by":"mll","kind":"docs","summary":"The author placed the crates.io token: the first local release waits on a crate change"}
 {"id":"g-20261209-132338","at":"2026-12-09T13:23:38Z","by":"mll","kind":"docs","summary":"The man page lists every declared environment name; the author's door redesign saved"}
+{"id":"g-20261209-132807","at":"2026-12-09T13:28:07Z","by":"mll","kind":"docs","summary":"First local release proved (0.6.1); the door and call by contract postponed"}

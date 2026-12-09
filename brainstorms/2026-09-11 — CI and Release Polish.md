@@ -4,9 +4,8 @@
 
 `argenv` (under `argenv-opencommons`, a separate org from `sync-dot-mesh`)
 arrived as a substantial, real implementation — ~3,365 lines across
-`src/`/`tests/`, six dedicated test files, dual `MIT OR Apache-2.0`
-licensing already correct for a general-purpose crate other projects
-will depend on, three working CI jobs (including a genuinely clever
+`src/`/`tests/`, six dedicated test files,
+three working CI jobs (including a genuinely clever
 one: validating the emitted JSON Schema against an independent Python
 `jsonschema` engine, so the schema is checked by something other than
 the code that produced it). Its `dev/flake.nix` deliberately lives

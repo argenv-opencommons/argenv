@@ -690,6 +690,76 @@ fn nushell_output_loads_and_defines_every_command() {
 
 // ---- the man page -----------------------------------------------------------------------
 
+/// What follows `.SH ENVIRONMENT` up to the next section.
+fn environment_section(text: &str) -> &str {
+    let rest = text
+        .split(".SH ENVIRONMENT\n")
+        .nth(1)
+        .unwrap_or_else(|| panic!("no ENVIRONMENT section:\n{text}"));
+    rest.split(".SH ").next().unwrap()
+}
+
+#[test]
+fn the_man_page_environment_lists_an_env_only_input_and_a_scoped_one() {
+    let token: Input<String, &'static str> = Input {
+        key: "token",
+        ty: Type::String,
+        default: Some("anon".to_string()),
+        env: Some(Env::new("APP_TOKEN")),
+        summary: "Who to act as.",
+        ..Input::EMPTY
+    };
+    let region: Input<String, &'static str> = Input {
+        key: "region",
+        ty: Type::String,
+        subcommands: &["create"],
+        env: Some(Env {
+            aliases: &["APP_AREA"],
+            ..Env::new("APP_REGION")
+        }),
+        arg: Some(Arg::long("region")),
+        summary: "Where to snapshot.",
+        ..Input::EMPTY
+    };
+    let text = man_page(&program(), &[token.to_record(), region.to_record()]).unwrap();
+    let section = environment_section(&text);
+    let entry = |name: &str| {
+        let start = section
+            .find(&format!(".TP\n\\fB{name}\\fR\n"))
+            .unwrap_or_else(|| panic!("{name} is not listed:\n{section}"));
+        section[start + 3..].split(".TP\n").next().unwrap()
+    };
+    let token = entry("APP_TOKEN");
+    assert!(token.contains("Who to act as."), "{token}");
+    assert!(token.contains("Input: \\fBtoken\\fR."), "{token}");
+    assert!(token.contains("Default: \\fBanon\\fR."), "{token}");
+    assert!(!token.contains("Applies to"), "{token}");
+    for name in ["APP_REGION", "APP_AREA"] {
+        let region = entry(name);
+        assert!(region.contains("Where to snapshot."), "{region}");
+        assert!(region.contains("\\fB\\-\\-region\\fR"), "{region}");
+        assert!(region.contains("Applies to: \\fBcreate\\fR."), "{region}");
+    }
+    assert!(
+        text.find(".SH ENVIRONMENT").unwrap() < text.find(".SH EXIT STATUS").unwrap(),
+        "ENVIRONMENT comes before EXIT STATUS:\n{text}"
+    );
+}
+
+#[test]
+fn the_man_page_has_no_environment_section_when_no_input_has_an_env_name() {
+    let verbose: Input<bool, &'static str> = Input {
+        key: "verbose",
+        ty: Type::Bool,
+        arg: Some(Arg::pair("verbose", 'v')),
+        summary: "Say more.",
+        ..Input::EMPTY
+    };
+    let text = man_page(&program(), &[verbose.to_record()]).unwrap();
+    assert!(!text.contains("ENVIRONMENT"), "{text}");
+    assert!(text.contains(".SH OPTIONS\n"), "{text}");
+}
+
 #[test]
 fn the_man_page_has_its_sections_and_escapes_hyphens() {
     let text = man_page(&program(), &records()).unwrap();

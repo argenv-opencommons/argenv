@@ -1,9 +1,10 @@
 # The checks every change to argenv passes, declared once (backlog checks-declared-once, decision
 # 2026-12-09-checks-declared-once). There is one target per job that main's branch protection
-# requires, and each CI job runs only its own target, so the required check names stay as they are.
+# requires (and land-check-records, whose job it does not require yet), and each CI job runs only
+# its own target, so the required check names stay as they are.
 # land-check is all of them but land-check-msrv, which waits on a toolchain land can fetch (below).
 #
-# Tools the checks download (lychee, nushell) are pinned with their sha256 and kept under the cache,
+# Tools the checks download (lychee, nushell, ocoeco) are pinned with their sha256 and kept under the cache,
 # one folder per pin, never in ~/.local/bin. A binary cargo builds is under $${CARGO_TARGET_DIR:-target}.
 # argenv tracks no Cargo.lock (it is a library), so cargo runs without --locked, and no check here
 # writes a tracked file.
@@ -14,12 +15,29 @@ LYCHEE_SHA256 := 73657a111819a30c47c08352896796f23d64e4eb2b3ed39b6d32149241566fc
 NU := 0.116.1
 NU_SHA256 := 13ef75df08df30f8d7b031df538e82a52c6e74ce839b1a9091c3a3f1969c3742
 
+OCOECO := 0.82.2
+OCOECO_SHA256 := ea3007e302f18da5a566d7c211368ce44bbe021bf27e5b78b5a7c79e6a2df112
+
 TOOLS := $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/argenv/tools/lychee-$(LYCHEE)-nu-$(NU)
+OCOECO_DIR := $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/argenv/tools/ocoeco-$(OCOECO)
 export PATH := $(TOOLS):$(PATH)
 
-.PHONY: land-check land-check-build land-check-msrv land-check-conformance land-check-integration host-shells
+.PHONY: land-check land-check-build land-check-msrv land-check-conformance land-check-integration land-check-records host-shells
 
-land-check: land-check-build land-check-conformance land-check-integration
+land-check: land-check-records land-check-build land-check-conformance land-check-integration
+
+# CI job "records read as the harvest reads them" (not yet one main's protection requires): oco/'s
+# tables against ocoeco's shared format, every link pointing at a row that exists.
+land-check-records: $(OCOECO_DIR)/ocoeco
+	$(OCOECO_DIR)/ocoeco check
+
+$(OCOECO_DIR)/ocoeco:
+	rm -rf $(OCOECO_DIR)/download
+	mkdir -p $(OCOECO_DIR)/download
+	curl --fail --silent --show-error --location --retry 5 --retry-delay 3 --max-time 180 -o $(OCOECO_DIR)/download/ocoeco.tar.gz https://github.com/open-commons-observatory/ocoeco/releases/download/ocoeco-v$(OCOECO)/ocoeco-v$(OCOECO)-x86_64-unknown-linux-musl.tar.gz
+	echo '$(OCOECO_SHA256)  $(OCOECO_DIR)/download/ocoeco.tar.gz' | sha256sum -c -
+	tar xzf $(OCOECO_DIR)/download/ocoeco.tar.gz -C $(OCOECO_DIR)/download
+	install $(OCOECO_DIR)/download/ocoeco-v$(OCOECO)-x86_64-unknown-linux-musl/ocoeco $@
 
 # CI job "build, test, lint".
 land-check-build: $(TOOLS)/lychee host-shells

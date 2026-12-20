@@ -30,7 +30,6 @@ close it and run `code .` again.
 | | |
 |---|---|
 | `rustc` `cargo` `rustfmt` `clippy` `rust-analyzer` | the same set CI uses |
-| `python3` with `jsonschema` | run the schema conformance check locally |
 | `jq` | read the generated schema and example documents |
 | `cargo-llvm-cov` + `coverage` | line coverage, written where the editor reads it |
 | `nil` `nixpkgs-fmt` | for editing this flake |
@@ -47,8 +46,8 @@ Three ways, all equivalent:
 - **The terminal.**
 
   ```sh
-  cargo test --workspace --all-features          # everything, 79 tests
-  cargo test -p argenv --all-features --test scenario -- --nocapture
+  cargo test --workspace --all-features          # everything
+  cargo test -p argenv-resolve --all-features --test scenario -- --nocapture
   cargo test --workspace --all-features -- --list   # every test name
   ```
 
@@ -90,17 +89,19 @@ opening the repo in their own editor is prompted once rather than guessing.
 
 ## Conformance
 
-`cargo test` asserts what the schema *claims*. `dev/conformance.py` asserts what
-a foreign JSON Schema engine *does* with it — so the schema is not marked by the
-code that produced it.
+`crates/argenv/tests/schema.rs` asserts what the schema *claims*.
+`crates/argenv-cli/tests/conformance.rs` asserts what boon, a foreign JSON Schema
+engine, *does* with it — so the schema is not marked by the code that produced
+it. It is a cargo test, so it runs with the rest of the suite, and on its own:
 
 ```sh
 make land-check-conformance
 ```
 
-CI runs that same target. It lives here rather than inside the workflow because an
-embedded copy drifts the moment the model changes, and a workflow that has
-drifted only tells you on push — which is exactly how it first broke.
+CI runs that same target. It lives in the repository rather than inside the
+workflow because an embedded copy drifts the moment the model changes, and a
+workflow that has drifted only tells you on push — which is exactly how it first
+broke.
 
 ## Coverage
 

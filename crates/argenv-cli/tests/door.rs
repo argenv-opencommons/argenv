@@ -8,6 +8,9 @@
 #[allow(dead_code)]
 mod door_contract;
 
+mod common;
+
+use common::conforms;
 use door_contract::Contract;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -281,20 +284,6 @@ fn the_contract_carries_each_commands_answer_schema() {
         );
     }
     assert_eq!(timeless(json), timeless(edn));
-}
-
-/// `instance` validated against `schema` by boon, a JSON Schema engine of its own, so the
-/// schema is not judged by the code that made it.
-fn conforms(schema: &Value, instance: &Value) -> Result<(), String> {
-    let mut schemas = boon::Schemas::new();
-    let mut compiler = boon::Compiler::new();
-    compiler
-        .add_resource("urn:argenv:answer", schema.clone())
-        .map_err(|e| e.to_string())?;
-    let index = compiler
-        .compile("urn:argenv:answer", &mut schemas)
-        .map_err(|e| e.to_string())?;
-    schemas.validate(instance, index).map_err(|e| e.to_string())
 }
 
 #[test]

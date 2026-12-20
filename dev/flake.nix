@@ -19,11 +19,6 @@
       pkgs = import nixpkgs { inherit system; };
       exts = nix-vscode-extensions.extensions.${system};
 
-      # The conformance job validates the emitted schema with a third-party
-      # engine rather than our own code. Devs get the same Python here, so the
-      # check is runnable locally instead of only in CI.
-      python = pkgs.python3.withPackages (ps: [ ps.jsonschema ]);
-
       ide = pkgs.vscode-with-extensions.override {
         vscode = pkgs.vscodium;
         vscodeExtensions = [
@@ -104,9 +99,8 @@
           rust-analyzer
           cargo-llvm-cov
 
-          # Contract work: validate the emitted schema with a foreign engine,
-          # and read the generated JSON without squinting.
-          python
+          # Contract work: read the generated JSON without squinting. The
+          # foreign-engine conformance check is a cargo test (boon).
           jq
 
           # Nix tooling for this flake
@@ -131,7 +125,7 @@
 
         shellHook = ''
           echo "🔌 argenv dev shell — 'code .' for the isolated editor"
-          echo "   cargo test --workspace --all-features   # 79 tests"
+          echo "   cargo test --workspace --all-features"
           echo "   coverage                                # lcov for the editor margin"
           echo "   cargo run -p argenv-cli -- schema -o schema/argenv-contract.v1.schema.json"
         '';

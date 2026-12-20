@@ -15,7 +15,6 @@ NU := 0.116.1
 NU_SHA256 := 13ef75df08df30f8d7b031df538e82a52c6e74ce839b1a9091c3a3f1969c3742
 
 TOOLS := $(or $(XDG_CACHE_HOME),$(HOME)/.cache)/argenv/tools/lychee-$(LYCHEE)-nu-$(NU)
-TARGET := $(or $(CARGO_TARGET_DIR),target)
 export PATH := $(TOOLS):$(PATH)
 
 .PHONY: land-check land-check-build land-check-msrv land-check-conformance land-check-integration host-shells
@@ -48,19 +47,10 @@ land-check-msrv:
 	cargo build --workspace --all-features
 
 # CI job "independent schema conformance": cargo test asserts what the schema claims; this asserts
-# what a foreign JSON Schema engine does with it. Still Python (dev/conformance.py, with jsonschema
-# in a virtual environment under the cache): backlog conformance-without-python.
-land-check-conformance: $(TOOLS)/py/jsonschema-installed
-	mkdir -p $(TARGET)
-	cargo run -p argenv-resolve --example consumer > $(TARGET)/example.json
-	$(TOOLS)/py/bin/python3 dev/conformance.py $(TARGET)/example.json api/v1/example.json
-
-# Marked installed only once pip has succeeded, so a run stopped halfway is redone, not trusted.
-$(TOOLS)/py/jsonschema-installed:
-	rm -rf $(TOOLS)/py
-	python3 -m venv $(TOOLS)/py
-	$(TOOLS)/py/bin/python3 -m pip install --quiet jsonschema
-	touch $@
+# what boon, a foreign JSON Schema engine, does with it (crates/argenv-cli/tests/conformance.rs; the
+# build job's cargo test runs it too, this target gives a failure its own check name).
+land-check-conformance:
+	cargo test -p argenv-cli --all-features --test conformance
 
 # CI job "mock program integration tests": the build job's tests run this file too; on its own a
 # failure reads as a feature regressed in a running program, not a unit assertion.

@@ -3,7 +3,8 @@ name: CI
 # The checks are declared once, in the Makefile (decision 2026-12-09-checks-declared-once): each job
 # below runs only its own make target, and land-check is all of them but
 # land-check-msrv, which needs Rust 1.75 (the Makefile says why). The job names are the checks
-# main's branch protection requires, so they stay as they are.
+# main's branch protection requires, so they stay as they are (all but "records read as the
+# harvest reads them", which it does not require yet).
 # Every job has a timeout: a download that stalls must fail it, not hold it for hours.
 
 on:
@@ -46,6 +47,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: make land-check-conformance
+
+  records:
+    name: records read as the harvest reads them
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: make land-check-records
 
   integration:
     name: mock program integration tests

@@ -154,6 +154,22 @@ impl ProcEnviron {
 }
 
 #[test]
+fn what_follows_the_separator_is_the_rest_and_the_tail_of_the_positionals() {
+    let r = resolve(&["lint", "doc.json", "--", "--hdr", "x"], &[]);
+    assert_eq!(r.rest(), ["--hdr", "x"]);
+    assert_eq!(r.positionals(), ["lint", "doc.json", "--hdr", "x"]);
+    assert_ne!(
+        r.source("hdr"),
+        Some(Source::Arg),
+        "after `--` nothing is a flag"
+    );
+
+    assert!(resolve(&["lint", "doc.json"], &[]).rest().is_empty());
+    let bundled = resolve(&["-h", "--", "a"], &[]);
+    assert_eq!(bundled.rest(), ["a"]);
+}
+
+#[test]
 fn a_foreign_snapshot_is_a_source_like_any_other() {
     let snapshot = ProcEnviron(b"PATH=/usr/bin\0APP_LOG_LEVEL=warn\0");
     assert_eq!(LEVEL.get_in(&snapshot), Some(LogLevel::Warn));

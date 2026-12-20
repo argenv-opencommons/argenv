@@ -459,3 +459,584 @@ fn usage_renders_help_from_the_contract() {
     assert!(text.contains("-l, --log-level <LEVEL>"), "{text}");
     assert!(text.contains("--hdr"), "{text}");
 }
+
+// ---------------------------------------------------------------------------------------------
+// What every command prints and returns, for good argv and bad, pinned from the binary before it
+// was declared with argenv (capture-refactor-compare): stdout, stderr and the exit code, whole.
+
+/// What a run printed and returned.
+#[derive(Debug, PartialEq)]
+struct Ran {
+    code: Option<i32>,
+    stdout: String,
+    stderr: String,
+}
+
+fn ran(dir: &Path, args: &[&str]) -> Ran {
+    let out = Command::new(bin())
+        .args(args)
+        .current_dir(dir)
+        .env_clear()
+        .output()
+        .expect("runs");
+    Ran {
+        code: out.status.code(),
+        stdout: String::from_utf8(out.stdout).expect("UTF-8"),
+        stderr: String::from_utf8(out.stderr).expect("UTF-8"),
+    }
+}
+
+/// A folder of its own, holding the documents the pinned runs read by relative name.
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("argenv-pin-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |file: &str, v: &serde_json::Value| {
+        std::fs::write(dir.join(file), serde_json::to_vec_pretty(v).unwrap()).unwrap()
+    };
+    write("valid.json", &valid_document());
+    write("scoped.json", &scoped_document());
+    write(
+        "empty.json",
+        &serde_json::json!({ "contract_version": 1, "inputs": [] }),
+    );
+    write(
+        "no-inputs.json",
+        &serde_json::json!({ "contract_version": 1, "source": "app@1" }),
+    );
+    write(
+        "wrong-version.json",
+        &serde_json::json!({ "contract_version": 99, "source": "app@test", "inputs": [] }),
+    );
+    std::fs::write(dir.join("not-json.json"), "not json").unwrap();
+    std::fs::write(dir.join("a-file"), "").unwrap();
+    dir
+}
+
+/// `args` run in `dir` print `stdout` and `stderr` and return `code`.
+#[track_caller]
+fn pinned(dir: &Path, args: &[&str], code: i32, stdout: &str, stderr: &str) {
+    assert_eq!(
+        ran(dir, args),
+        Ran {
+            code: Some(code),
+            stdout: stdout.to_string(),
+            stderr: stderr.to_string(),
+        },
+        "argenv {}",
+        args.join(" ")
+    );
+}
+
+const NOT_JSON: &str = "not-json.json: invalid JSON: expected ident at line 1 column 2\n";
+const NO_FILE: &str = "nope.json: cannot read: No such file or directory (os error 2)\n";
+
+#[test]
+fn pinned_help_and_version() {
+    let dir = scratch("help");
+    let version = format!("argenv {}\n", env!("CARGO_PKG_VERSION"));
+    for flag in ["--version", "-V"] {
+        pinned(&dir, &[flag], 0, &version, "");
+    }
+    let help = ran(&dir, &["--help"]);
+    assert_eq!(help.code, Some(0));
+    assert_eq!(help.stderr, "");
+    for args in [&[][..], &["-h"]] {
+        assert_eq!(ran(&dir, args), help, "{args:?}");
+    }
+    // Generated from the declaration (`src/contract.rs`); it was typed by hand, three times.
+    assert_eq!(help.stdout, HELP);
+    // as any command's `--help` is
+    assert_eq!(ran(&dir, &["lint", "--help"]), help);
+}
+
+/// What `argenv --help` prints, whole: each command with its summary, how each is typed (the
+/// flags and operands scoped to it), and the options all share.
+const HELP: &str = concat!(
+    "argenv ",
+    env!("CARGO_PKG_VERSION"),
+    "\n",
+    "Emit and check ArgEnv contract documents.\n",
+    "\n",
+    "COMMANDS\n",
+    "    schema       Emit the JSON Schema contract.\n",
+    "    check        Validate contract documents.\n",
+    "    lint         Check an invocation against a contract.\n",
+    "    usage        Render the help text a contract implies.\n",
+    "    completions  Shell completions a contract implies.\n",
+    "    man          The man page a contract implies.\n",
+    "    argenv       This program's own surface, rendered by itself.\n",
+    "\n",
+    "USAGE\n",
+    "    argenv schema [-o, --output <PATH>]\n",
+    "    argenv check PATH...\n",
+    "    argenv lint [--lenient] PATH [-- ARGS...]\n",
+    "    argenv usage PATH\n",
+    "    argenv completions [--program <NAME>] [--about <TEXT>] [--date <YYYY-MM-DD>] SHELL PATH\n",
+    "    argenv man [--program <NAME>] [--about <TEXT>] [--date <YYYY-MM-DD>] PATH\n",
+    "    argenv argenv [RENDERING]\n",
+    "\n",
+    "OPTIONS\n",
+    "    -h, --help                     Print this help.\n",
+    "    -V, --version                  Print the version.\n",
+);
+
+/// What every request the contract does not allow ends with, after what is wrong with it.
+const SEE_HELP: &str = "argenv: that is not an invocation argenv takes; see `argenv --help`\n";
+
+#[test]
+fn pinned_an_unknown_command_is_refused_with_the_commands_there_are_and_exits_2() {
+    let dir = scratch("unknown");
+    pinned(
+        &dir,
+        &["frobnicate"],
+        2,
+        "",
+        &format!(
+            "error: command (from argument) is `frobnicate`, which is invalid: accepted: \
+             schema, check, lint, usage, completions, man\n{SEE_HELP}"
+        ),
+    );
+    // a flag before the command is the contract's to place: it belongs to `lint`
+    pinned(
+        &dir,
+        &["--lenient"],
+        2,
+        "",
+        &format!("error: --lenient only applies to: lint\n{SEE_HELP}"),
+    );
+}
+
+#[test]
+fn argenv_is_asked_for_its_own_surface_through_its_door() {
+    let dir = scratch("door");
+    let usage = run_stdout(&dir, &["argenv", "usage"]);
+    assert!(usage.contains("-o, --output <PATH>"), "{usage}");
+    let page = run_stdout(&dir, &["argenv", "man"]);
+    assert!(page.contains("\\fBlint\\fR"), "{page}");
+    let contract = run_stdout(&dir, &["argenv", "contract"]);
+    assert!(contract.contains("\"completions\""), "{contract}");
+    pinned(&dir, &["argenv", "nonsense"], 2, "", "argenv argenv: `nonsense` is not a question the door knows\nusage: argenv contract [--format edn|json] | usage | man | completions bash|zsh|fish|nushell\n");
+}
+
+#[test]
+fn flags_and_operands_are_read_wherever_the_contract_places_them() {
+    let dir = scratch("placing");
+    // before the command, and in the `--output=PATH` form
+    pinned(
+        &dir,
+        &["--lenient", "lint", "valid.json"],
+        0,
+        "invocation satisfies 2 declared inputs\n",
+        "",
+    );
+    pinned(
+        &dir,
+        &["schema", "--output=x.json"],
+        0,
+        "",
+        "wrote x.json\n",
+    );
+    // Leniency the tool had before it was declared, kept: a flag that belongs to another command
+    // is a warning, what follows `--` is ignored by every command but `lint`, and `usage` and
+    // `lint` ignore what follows their document (the next change makes each of these exit 2).
+    pinned(
+        &dir,
+        &["check", "--lenient", "valid.json"],
+        0,
+        "valid.json: ok (2 inputs)\n",
+        "warning: --lenient does not apply to `check` (it applies to: lint)\n",
+    );
+    pinned(
+        &dir,
+        &["check", "valid.json", "--", "x"],
+        0,
+        "valid.json: ok (2 inputs)\n",
+        "",
+    );
+    pinned(
+        &dir,
+        &["usage", "valid.json", "x"],
+        0,
+        "\nOPTIONS\n    --hdr                          \n    -l, --log-level <LEVEL>        \n",
+        "",
+    );
+    pinned(
+        &dir,
+        &["lint", "valid.json", "x"],
+        0,
+        "invocation satisfies 2 declared inputs\n",
+        "",
+    );
+    // `lint DOC --log-level warn`, the `--` forgotten: the flag is ignored, with a warning
+    pinned(
+        &dir,
+        &["lint", "valid.json", "--log-level", "warn"],
+        0,
+        "invocation satisfies 2 declared inputs\n",
+        "warning: --log-level is not a declared flag\n",
+    );
+    pinned(
+        &dir,
+        &["usage", "valid.json", "--bogus"],
+        0,
+        "\nOPTIONS\n    --hdr                          \n    -l, --log-level <LEVEL>        \n",
+        "warning: --bogus is not a declared flag\n",
+    );
+    pinned(
+        &dir,
+        &["--", "schema"],
+        2,
+        "",
+        "argenv: the command comes before `--`; see `argenv --help`\n",
+    );
+    // the document is the operand before `--`, never the first thing after it
+    pinned(
+        &dir,
+        &["lint", "--", "--dry-run"],
+        2,
+        "",
+        "argenv: `lint` is not given the arguments it takes; see `argenv --help`\n",
+    );
+}
+
+#[test]
+fn pinned_schema() {
+    let dir = scratch("schema");
+    let operands = "argenv: `schema` is not given the arguments it takes; see `argenv --help`\n";
+    pinned(&dir, &["schema", "extra"], 2, "", operands);
+    pinned(&dir, &["schema", "-o", "a", "b"], 2, "", operands);
+    pinned(
+        &dir,
+        &["schema", "-o"],
+        2,
+        "",
+        &format!("error: -o needs a value\n{SEE_HELP}"),
+    );
+
+    for flag in ["-o", "--output"] {
+        pinned(
+            &dir,
+            &["schema", flag, "sub/dir/out.json"],
+            0,
+            "",
+            "wrote sub/dir/out.json\n",
+        );
+    }
+    let written = std::fs::read_to_string(dir.join("sub/dir/out.json")).unwrap();
+    assert_eq!(written, format!("{}\n", run_stdout(&dir, &["schema"])));
+
+    // a folder that cannot be made says so, naming it (it was once swallowed, and the failure
+    // blamed the file), and the run fails
+    let out = ran(&dir, &["schema", "-o", "a-file/x/out.json"]);
+    assert_eq!(out.code, Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(
+        out.stderr
+            .starts_with("argenv: cannot create a-file/x: Not a directory"),
+        "{}",
+        out.stderr
+    );
+    assert!(!dir.join("a-file/x").exists());
+}
+
+fn run_stdout(dir: &Path, args: &[&str]) -> String {
+    let out = ran(dir, args);
+    assert_eq!(out.code, Some(0), "{}", out.stderr);
+    out.stdout.trim_end().to_string()
+}
+
+#[test]
+fn pinned_check() {
+    let dir = scratch("check");
+    pinned(
+        &dir,
+        &["check"],
+        2,
+        "",
+        &format!("error: documents is required but was not supplied\n{SEE_HELP}"),
+    );
+    pinned(&dir, &["check", "nope.json"], 1, "", NO_FILE);
+    pinned(&dir, &["check", "not-json.json"], 1, "", NOT_JSON);
+    pinned(
+        &dir,
+        &["check", "valid.json", "scoped.json"],
+        0,
+        "valid.json: ok (2 inputs)\nscoped.json: ok (2 inputs)\n",
+        "",
+    );
+    pinned(
+        &dir,
+        &["check", "no-inputs.json", "empty.json"],
+        1,
+        "empty.json: ok (0 inputs)\n",
+        "no-inputs.json: missing inputs array\n",
+    );
+    // every document is read: a good one after a bad one is still reported
+    pinned(
+        &dir,
+        &["check", "scoped.json", "nope.json"],
+        1,
+        "scoped.json: ok (2 inputs)\n",
+        NO_FILE,
+    );
+    pinned(
+        &dir,
+        &["check", "wrong-version.json"],
+        1,
+        "",
+        "wrong-version.json: contract_version 99 is not supported (this tool speaks 1)\n",
+    );
+}
+
+#[test]
+fn pinned_lint() {
+    let dir = scratch("lint");
+    let usage = format!("error: document is required but was not supplied\n{SEE_HELP}");
+    pinned(&dir, &["lint"], 2, "", &usage);
+    pinned(&dir, &["lint", "--lenient"], 2, "", &usage);
+    pinned(&dir, &["lint", "nope.json"], 1, "", NO_FILE);
+    pinned(&dir, &["lint", "not-json.json"], 1, "", NOT_JSON);
+    pinned(
+        &dir,
+        &["lint", "valid.json"],
+        0,
+        "invocation satisfies 2 declared inputs\n",
+        "",
+    );
+    pinned(
+        &dir,
+        &["lint", "empty.json"],
+        0,
+        "invocation satisfies 0 declared inputs\n",
+        "",
+    );
+    pinned(
+        &dir,
+        &["lint", "scoped.json", "--", "create", "--dry-run"],
+        0,
+        "invocation satisfies 2 declared inputs\n",
+        "",
+    );
+    pinned(
+        &dir,
+        &["lint", "valid.json", "--", "--log-level", "loud"],
+        1,
+        "",
+        "error: log_level (from argument) is `loud`, which is invalid: accepted: info, warn\n",
+    );
+    pinned(
+        &dir,
+        &["lint", "valid.json", "--", "--log-levl", "warn"],
+        1,
+        "",
+        "error: --log-levl is not a declared flag; did you mean --log-level?\n",
+    );
+    pinned(
+        &dir,
+        &[
+            "lint",
+            "--lenient",
+            "valid.json",
+            "--",
+            "--log-levl",
+            "warn",
+        ],
+        0,
+        "",
+        "warning: --log-levl is not a declared flag; did you mean --log-level?\n",
+    );
+    pinned(
+        &dir,
+        &["lint", "valid.json", "--", "--hdr=yes"],
+        1,
+        "",
+        "error: --hdr takes no value\n",
+    );
+    pinned(
+        &dir,
+        &["lint", "scoped.json", "--", "delete", "--dry-run"],
+        1,
+        "",
+        "error: --dry-run does not apply to `delete` (it applies to: create)\n",
+    );
+}
+
+#[test]
+fn pinned_usage() {
+    let dir = scratch("usage");
+    pinned(
+        &dir,
+        &["usage"],
+        2,
+        "",
+        &format!("error: document is required but was not supplied\n{SEE_HELP}"),
+    );
+    pinned(&dir, &["usage", "nope.json"], 1, "", NO_FILE);
+    pinned(&dir, &["usage", "not-json.json"], 1, "", NOT_JSON);
+    pinned(
+        &dir,
+        &["usage", "valid.json"],
+        0,
+        "\nOPTIONS\n    --hdr                          \n    -l, --log-level <LEVEL>        \n",
+        "",
+    );
+}
+
+const NO_DOCUMENT: &str = "error: document is required but was not supplied\n";
+const NOT_PLAIN: &str = " is not a plain name (letters, digits and `_ . -` only), so it cannot be written into a shell completion\n";
+
+#[test]
+fn pinned_completions() {
+    let dir = scratch("completions");
+    let no_document = "error: completions_document is required but was not supplied\n";
+    pinned(
+        &dir,
+        &["completions"],
+        2,
+        "",
+        &format!("error: shell is required but was not supplied\n{no_document}{SEE_HELP}"),
+    );
+    pinned(
+        &dir,
+        &["completions", "bash"],
+        2,
+        "",
+        &format!("{no_document}{SEE_HELP}"),
+    );
+    pinned(
+        &dir,
+        &["completions", "bash", "scoped.json", "extra"],
+        2,
+        "",
+        "argenv: `completions` is not given the arguments it takes; see `argenv --help`\n",
+    );
+    pinned(
+        &dir,
+        &["completions", "powershell", "scoped.json"],
+        2,
+        "",
+        &format!(
+            "error: shell (from argument) is `powershell`, which is invalid: \
+             accepted: bash, zsh, fish, nushell, nu\n{SEE_HELP}"
+        ),
+    );
+    pinned(
+        &dir,
+        &["completions", "bash", "scoped.json", "--nope"],
+        2,
+        "",
+        &format!("error: --nope is not a declared flag\n{SEE_HELP}"),
+    );
+    pinned(
+        &dir,
+        &["completions", "bash", "scoped.json", "--program"],
+        2,
+        "",
+        &format!("error: --program needs a value\n{SEE_HELP}"),
+    );
+    pinned(&dir, &["completions", "bash", "nope.json"], 1, "", NO_FILE);
+    pinned(
+        &dir,
+        &["completions", "fish", "scoped.json", "--program", "a;b"],
+        1,
+        "",
+        &format!("argenv: `a;b`{NOT_PLAIN}"),
+    );
+    pinned(
+        &dir,
+        &["completions", "bash", "empty.json"],
+        2,
+        "",
+        "argenv: the document names no program (`source`); pass --program NAME\n",
+    );
+    // `nu` is nushell; the program, the about and the date are accepted as the man page's are
+    let nu = ran(&dir, &["completions", "nu", "scoped.json"]);
+    assert_eq!(nu.code, Some(0), "{}", nu.stderr);
+    assert!(nu.stdout.contains("export extern \"app create\""));
+    let named = ran(
+        &dir,
+        &[
+            "completions",
+            "bash",
+            "scoped.json",
+            "--about",
+            "x",
+            "--date",
+            "y",
+        ],
+    );
+    assert_eq!((named.code, named.stderr.as_str()), (Some(0), ""));
+    // the document names no program, so one is given
+    let given = ran(
+        &dir,
+        &["completions", "bash", "empty.json", "--program", "mine"],
+    );
+    assert_eq!((given.code, given.stderr.as_str()), (Some(0), ""));
+    assert!(given.stdout.contains("complete -F _mine mine"));
+}
+
+#[test]
+fn pinned_man() {
+    let dir = scratch("man");
+    pinned(&dir, &["man"], 2, "", &format!("{NO_DOCUMENT}{SEE_HELP}"));
+    pinned(
+        &dir,
+        &["man", "scoped.json", "extra"],
+        2,
+        "",
+        "argenv: `man` is not given the arguments it takes; see `argenv --help`\n",
+    );
+    pinned(
+        &dir,
+        &["man", "scoped.json", "--date"],
+        2,
+        "",
+        &format!("error: --date needs a value\n{SEE_HELP}"),
+    );
+    pinned(
+        &dir,
+        &["man", "scoped.json", "--bogus"],
+        2,
+        "",
+        &format!("error: --bogus is not a declared flag\n{SEE_HELP}"),
+    );
+    pinned(&dir, &["man", "nope.json"], 1, "", NO_FILE);
+    pinned(
+        &dir,
+        &["man", "scoped.json", "--program", "a b"],
+        1,
+        "",
+        &format!("argenv: `a b`{NOT_PLAIN}"),
+    );
+    pinned(
+        &dir,
+        &["man", "empty.json"],
+        2,
+        "",
+        "argenv: the document names no program (`source`); pass --program NAME\n",
+    );
+    pinned(
+        &dir,
+        &["man", "no-inputs.json"],
+        1,
+        "",
+        "no-inputs.json: missing `inputs`\n",
+    );
+    // the document's own commands are read from the one document
+    let mut doc = scoped_document();
+    doc["commands"] = serde_json::json!([{ "name": "create", "summary": "Make one." }]);
+    std::fs::write(dir.join("with-commands.json"), doc.to_string()).unwrap();
+    let page = run_stdout(&dir, &["man", "with-commands.json", "--date", "2026-10-23"]);
+    assert!(page.contains("Make one."), "{page}");
+    doc["commands"] = serde_json::json!("not a list");
+    std::fs::write(dir.join("bad-commands.json"), doc.to_string()).unwrap();
+    let out = ran(&dir, &["man", "bad-commands.json"]);
+    assert_eq!(out.code, Some(1));
+    assert!(
+        out.stderr
+            .starts_with("bad-commands.json: cannot read commands: "),
+        "{}",
+        out.stderr
+    );
+}

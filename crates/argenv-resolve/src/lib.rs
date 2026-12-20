@@ -383,7 +383,7 @@ pub use argenv::*;
 pub use ext::{answer_as, CommandAnswerExt, InputResolveDefaultExt, InputResolveExt};
 pub use invocation::{Invocation, Resolution, Resolved, Source};
 pub use lint::{lint, Finding, LintPolicy, Severity};
-pub use problems::{handle_problems, handle_problems_with, OnProblems};
+pub use problems::{handle_problems, handle_problems_with, report_problems, OnProblems};
 pub use source::{EnvSource, ProcessEnv};
 
 /// Parse the current process's argument vector and environment against a

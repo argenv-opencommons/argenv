@@ -44,6 +44,7 @@
 //! ```
 
 mod bash;
+mod document;
 mod fish;
 mod man;
 mod nushell;
@@ -53,10 +54,11 @@ mod zsh;
 use crate::{CommandRecord, Record};
 
 pub use bash::bash;
+pub use document::DocumentError;
 pub use fish::fish;
 pub use man::man_page;
 pub use nushell::nushell;
-pub use usage::usage;
+pub use usage::{help, usage};
 pub use zsh::zsh;
 
 /// A program known only by its records and its name: what the generators read when nothing else
@@ -129,6 +131,20 @@ impl Surface {
             asked: &[],
         };
         f(&program, &self.records)
+    }
+
+    /// What a person reads for `--help`: [`help`] of this surface. `--answer-as` is left out when
+    /// no command answers with anything, as `contract!` declares it whether one does or not.
+    pub fn help(&self) -> String {
+        let answers = self.commands.iter().any(|c| c.answers.is_some());
+        self.with_program(|program, records| {
+            let shown: Vec<Record> = records
+                .iter()
+                .filter(|r| answers || r.key != crate::ANSWER_AS_KEY)
+                .cloned()
+                .collect();
+            help(program, &shown)
+        })
     }
 }
 
@@ -216,7 +232,8 @@ impl std::fmt::Display for GenerateError {
 impl std::error::Error for GenerateError {}
 
 /// Which shell to generate completions for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Shell {
     /// GNU bash (3.2 and later).
     Bash,
@@ -242,6 +259,9 @@ impl Shell {
         }
     }
 
+    /// Every word [`Shell::parse`] accepts: each shell's [`token`](Shell::token), and `nu`.
+    pub const WORDS: &'static [&'static str] = &["bash", "zsh", "fish", "nushell", "nu"];
+
     /// The reverse of [`Shell::token`]; `nu` is accepted for nushell.
     pub fn parse(token: &str) -> Option<Shell> {
         match token {
@@ -251,6 +271,13 @@ impl Shell {
             "nushell" | "nu" => Some(Shell::Nushell),
             _ => None,
         }
+    }
+}
+
+/// A shell is read from its word, so an input of type `Shell` allows [`Shell::WORDS`].
+impl crate::FromRaw for Shell {
+    fn from_raw(s: &str) -> Option<Shell> {
+        Shell::parse(s.trim())
     }
 }
 

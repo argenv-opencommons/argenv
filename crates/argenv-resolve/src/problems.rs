@@ -49,6 +49,32 @@ pub enum OnProblems {
     Ignore,
 }
 
+/// Print each finding on standard error, as `error: ...` or `warning: ...` by what `policy` makes
+/// of it, and say how many were errors. It exits nothing: a program that ends with a status of
+/// its own (a usage error is 2, not 1) reports through this and decides.
+///
+/// ```
+/// # use argenv_resolve::*;
+/// # let model: Vec<Record> = vec![];
+/// # let resolved = Invocation { args: &[], env: &ProcessEnv }.resolve(&model);
+/// let errors = report_problems(&lint(&model, &resolved), &LintPolicy::default());
+/// assert_eq!(errors, 0);
+/// ```
+pub fn report_problems(findings: &[Finding], policy: &LintPolicy) -> usize {
+    let mut errors = 0;
+    for f in findings {
+        let label = match policy.severity(f) {
+            Severity::Error => {
+                errors += 1;
+                "error"
+            }
+            Severity::Warning => "warning",
+        };
+        eprintln!("{label}: {f}");
+    }
+    errors
+}
+
 /// Apply a problem-handling policy to a set of findings.
 ///
 /// Prints findings to stderr and exits the process if the policy requires it.
@@ -82,13 +108,7 @@ pub fn handle_problems_with(findings: &[Finding], on: OnProblems, policy: &LintP
         return;
     }
 
-    for f in findings {
-        let label = match policy.severity(f) {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
-        };
-        eprintln!("{label}: {f}");
-    }
+    report_problems(findings, policy);
 
     let should_exit = match on {
         OnProblems::FailOnError => findings

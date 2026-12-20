@@ -110,6 +110,7 @@ impl<'a> Invocation<'a> {
         Resolution {
             values,
             positionals: parsed.positionals,
+            rest: parsed.rest,
             findings,
             env_names: self.env.names(),
         }
@@ -121,6 +122,7 @@ impl<'a> Invocation<'a> {
 pub struct Resolution {
     values: BTreeMap<String, Resolved>,
     positionals: Vec<String>,
+    rest: Vec<String>,
     findings: Vec<Finding>,
     /// Every environment variable name present at resolution time, for
     /// near-miss detection in the lint pass. Snapshotted here so that
@@ -149,6 +151,13 @@ impl Resolution {
         &self.positionals
     }
 
+    /// The arguments after `--`, which are also the tail of [`Resolution::positionals`]: what a
+    /// program that takes another invocation as its operand (`argenv lint DOC -- ARGS...`) reads
+    /// as that invocation. Empty when there is no `--`.
+    pub fn rest(&self) -> &[String] {
+        &self.rest
+    }
+
     /// Problems found while parsing the argument vector.
     pub fn findings(&self) -> &[Finding] {
         &self.findings
@@ -158,6 +167,8 @@ impl Resolution {
 struct Parsed {
     values: BTreeMap<String, String>,
     positionals: Vec<String>,
+    /// What came after `--`; also the tail of `positionals`.
+    rest: Vec<String>,
 }
 
 /// Fill `values` from `positionals` for every record with `arg.position` set.
@@ -220,13 +231,15 @@ fn resolve_positionals(
 fn parse_args(model: &[Record], args: &[String], findings: &mut Vec<Finding>) -> Parsed {
     let mut values: BTreeMap<String, String> = BTreeMap::new();
     let mut positionals = Vec::new();
+    let mut after_separator = Vec::new();
     let mut i = 0usize;
 
     while i < args.len() {
         let a = &args[i];
 
         if a == "--" {
-            positionals.extend(args[i + 1..].iter().cloned());
+            after_separator.extend(args[i + 1..].iter().cloned());
+            positionals.extend(after_separator.iter().cloned());
             break;
         }
 
@@ -299,6 +312,7 @@ fn parse_args(model: &[Record], args: &[String], findings: &mut Vec<Finding>) ->
                             let sub = parse_args(model, &rebuilt, findings);
                             values.extend(sub.values);
                             positionals.extend(sub.positionals);
+                            after_separator = sub.rest;
                             break;
                         }
                     } else {
@@ -336,6 +350,7 @@ fn parse_args(model: &[Record], args: &[String], findings: &mut Vec<Finding>) ->
     Parsed {
         values,
         positionals,
+        rest: after_separator,
     }
 }
 

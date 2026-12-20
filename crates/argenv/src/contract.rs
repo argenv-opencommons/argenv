@@ -6,8 +6,12 @@
 //! derive cannot know. The enrichment looks every property up by name and
 //! **panics if it is missing**, so a rename fails the build loudly instead of
 //! silently dropping documentation.
-use crate::{Record, Stability, Type, CONTRACT_VERSION, PRECEDENCE};
+//!
+//! [`check_document`] is the other half: what is wrong with a document someone wrote, which the
+//! `argenv check` command reports.
+use crate::{Record, ReviewDate, Stability, Type, Version, CONTRACT_VERSION, PRECEDENCE};
 use serde_json::{json, Map, Value};
+use std::collections::BTreeSet;
 
 /// The canonical schema identifier, served as a plain GET endpoint.
 pub const SCHEMA_ID: &str = "https://argenv-opencommons.github.io/argenv/v1/contract.schema.json";
@@ -143,6 +147,162 @@ pub fn json_schema() -> Value {
             }
         }
     })
+}
+
+/// The fields a record may carry, read from the model's own schema.
+///
+/// This used to be a hand-kept list, and it drifted: `subcommands` was added to the model and not
+/// to the list, so the check rejected the very document the model emits. Asking the schema, which
+/// is generated from the same type, makes that impossible.
+fn known_fields() -> BTreeSet<String> {
+    json_schema()["properties"]["inputs"]["items"]["properties"]
+        .as_object()
+        .map(|properties| properties.keys().cloned().collect())
+        .unwrap_or_default()
+}
+
+/// What is wrong with a contract document, as `argenv check` reports it: every problem, none when
+/// the document is well formed. A field this version does not know is reported, so an authoring
+/// typo is visible, without making the document invalid to a later version that adds fields.
+pub fn check_document(doc: &Value) -> Vec<String> {
+    let mut errs = Vec::new();
+
+    match doc.get("contract_version").and_then(Value::as_u64) {
+        Some(v) if v as u32 == CONTRACT_VERSION => {}
+        Some(v) => errs.push(format!(
+            "contract_version {v} is not supported (this tool speaks {CONTRACT_VERSION})"
+        )),
+        None => errs.push("missing contract_version".into()),
+    }
+
+    let Some(inputs) = doc.get("inputs").and_then(Value::as_array) else {
+        errs.push("missing inputs array".into());
+        return errs;
+    };
+
+    match doc.get("commands").map(|c| {
+        serde_json::from_value::<Vec<crate::CommandRecord>>(c.clone()).map_err(|e| e.to_string())
+    }) {
+        None => {}
+        Some(Err(e)) => errs.push(format!("commands: {e}")),
+        Some(Ok(commands)) => errs.extend(crate::check_commands(&commands)),
+    }
+
+    let known = known_fields();
+    let mut keys = BTreeSet::new();
+    let mut flags = BTreeSet::new();
+    let mut names = BTreeSet::new();
+
+    for (i, v) in inputs.iter().enumerate() {
+        let key = v.get("key").and_then(Value::as_str).unwrap_or("");
+        let at = if key.is_empty() {
+            format!("inputs[{i}]")
+        } else {
+            key.to_string()
+        };
+
+        if key.is_empty() {
+            errs.push(format!("{at}: missing or empty key"));
+        } else if !keys.insert(key.to_string()) {
+            errs.push(format!("{at}: duplicate key"));
+        }
+
+        if let Some(obj) = v.as_object() {
+            for k in obj.keys() {
+                if !known.contains(k.as_str()) {
+                    errs.push(format!(
+                        "{at}: unrecognised field `{k}` (a typo, or a field from a later contract version)"
+                    ));
+                }
+            }
+        }
+
+        let ty = v.get("type").and_then(Value::as_str).unwrap_or("");
+        match ty {
+            "" => errs.push(format!("{at}: missing type")),
+            t if Type::ALL.contains(&t) => {}
+            t => errs.push(format!("{at}: unknown type `{t}`")),
+        }
+
+        match v.get("stability").and_then(Value::as_str) {
+            None => {}
+            Some(s) if Stability::ALL.contains(&s) => {
+                if s == "deprecated" && v.get("deprecation").is_none() {
+                    errs.push(format!("{at}: deprecated but no deprecation details"));
+                }
+                if s != "deprecated" && v.get("deprecation").is_some() {
+                    errs.push(format!(
+                        "{at}: has deprecation details but stability is `{s}`"
+                    ));
+                }
+            }
+            Some(s) => errs.push(format!("{at}: unknown stability `{s}`")),
+        }
+
+        if let Some(s) = v.get("since").and_then(Value::as_str) {
+            if Version::try_parse(s).is_none() {
+                errs.push(format!("{at}: malformed since `{s}`"));
+            }
+        }
+        for field in ["reviewed", "modified"] {
+            if let Some(s) = v.get(field).and_then(Value::as_str) {
+                if ReviewDate::try_parse(s).is_none() {
+                    errs.push(format!("{at}: malformed {field} date `{s}`"));
+                }
+            }
+        }
+
+        let allowed = v
+            .get("allowed")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        if matches!(ty, "enum" | "list") && allowed == 0 {
+            errs.push(format!("{at}: type is `{ty}` but allowed is empty"));
+        }
+        if ty == "list"
+            && v.get("separators")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len)
+                == 0
+        {
+            errs.push(format!(
+                "{at}: type is `list` but no separators are declared"
+            ));
+        }
+
+        let has_env = v.get("env").is_some();
+        let has_arg = v.get("arg").is_some();
+        if !has_env && !has_arg {
+            errs.push(format!("{at}: declares no binding, so nothing can set it"));
+        }
+        if let Some(e) = v
+            .get("env")
+            .and_then(|e| e.get("name"))
+            .and_then(Value::as_str)
+        {
+            if !names.insert(e.to_string()) {
+                errs.push(format!("{at}: environment name `{e}` is claimed twice"));
+            }
+        }
+        if let Some(a) = v.get("arg") {
+            if let Some(l) = a.get("long").and_then(Value::as_str) {
+                if !flags.insert(format!("--{l}")) {
+                    errs.push(format!("{at}: flag `--{l}` is claimed twice"));
+                }
+            }
+            if let Some(s) = a.get("short").and_then(Value::as_str) {
+                if !flags.insert(format!("-{s}")) {
+                    errs.push(format!("{at}: flag `-{s}` is claimed twice"));
+                }
+            }
+            match a.get("arity").and_then(Value::as_u64) {
+                Some(0) | Some(1) => {}
+                Some(n) => errs.push(format!("{at}: arity {n} is not 0 or 1")),
+                None => errs.push(format!("{at}: arg binding is missing arity")),
+            }
+        }
+    }
+    errs
 }
 
 /// One command: its name, its summary, and the schema its answer conforms to, as an OpenAPI

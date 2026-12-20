@@ -637,51 +637,53 @@ fn flags_and_operands_are_read_wherever_the_contract_places_them() {
         "",
         "wrote x.json\n",
     );
-    // Leniency the tool had before it was declared, kept: a flag that belongs to another command
-    // is a warning, what follows `--` is ignored by every command but `lint`, and `usage` and
-    // `lint` ignore what follows their document (the next change makes each of these exit 2).
+    // What it once let pass, an argument or a flag it was not given a place for, exits 2.
+    let operands = |command: &str| {
+        format!("argenv: `{command}` is not given the arguments it takes; see `argenv --help`\n")
+    };
     pinned(
         &dir,
         &["check", "--lenient", "valid.json"],
-        0,
-        "valid.json: ok (2 inputs)\n",
-        "warning: --lenient does not apply to `check` (it applies to: lint)\n",
+        2,
+        "",
+        &format!("error: --lenient does not apply to `check` (it applies to: lint)\n{SEE_HELP}"),
     );
     pinned(
         &dir,
         &["check", "valid.json", "--", "x"],
-        0,
-        "valid.json: ok (2 inputs)\n",
+        2,
         "",
+        "argenv: `check` takes nothing after `--`; see `argenv --help`\n",
+    );
+    pinned(
+        &dir,
+        &["man", "valid.json", "--", "x"],
+        2,
+        "",
+        "argenv: `man` takes nothing after `--`; see `argenv --help`\n",
     );
     pinned(
         &dir,
         &["usage", "valid.json", "x"],
-        0,
-        "\nOPTIONS\n    --hdr                          \n    -l, --log-level <LEVEL>        \n",
+        2,
         "",
+        &operands("usage"),
     );
-    pinned(
-        &dir,
-        &["lint", "valid.json", "x"],
-        0,
-        "invocation satisfies 2 declared inputs\n",
-        "",
-    );
-    // `lint DOC --log-level warn`, the `--` forgotten: the flag is ignored, with a warning
+    pinned(&dir, &["lint", "valid.json", "x"], 2, "", &operands("lint"));
+    // `lint DOC --log-level warn`, the `--` forgotten, no longer lints an empty invocation
     pinned(
         &dir,
         &["lint", "valid.json", "--log-level", "warn"],
-        0,
-        "invocation satisfies 2 declared inputs\n",
-        "warning: --log-level is not a declared flag\n",
+        2,
+        "",
+        &format!("error: --log-level is not a declared flag\n{SEE_HELP}"),
     );
     pinned(
         &dir,
         &["usage", "valid.json", "--bogus"],
-        0,
-        "\nOPTIONS\n    --hdr                          \n    -l, --log-level <LEVEL>        \n",
-        "warning: --bogus is not a declared flag\n",
+        2,
+        "",
+        &format!("error: --bogus is not a declared flag\n{SEE_HELP}"),
     );
     pinned(
         &dir,

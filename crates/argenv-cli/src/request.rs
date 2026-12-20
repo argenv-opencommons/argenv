@@ -57,22 +57,10 @@ impl Request {
             return Ok(asked);
         }
         let findings = lint(&records, &resolved);
-        if report_problems(&findings, &Request::tolerance(&resolved)) > 0 {
+        if report_problems(&findings, &LintPolicy::default()) > 0 {
             return Err("that is not an invocation argenv takes; see `argenv --help`".into());
         }
         Request::read(&resolved)
-    }
-
-    /// How strictly this invocation is read: as the tool read it before it was declared. A flag
-    /// that belongs to another command is a warning, and `lint` and `usage`, which ignored what
-    /// followed their document, still do. A flag with no command to run is still refused.
-    fn tolerance(resolved: &Resolution) -> LintPolicy {
-        let policy = LintPolicy::default().out_of_scope_flags(Severity::Warning);
-        match Contract::command(resolved) {
-            None => LintPolicy::default(),
-            Some(Command::Lint | Command::Usage) => policy.unknown_flags(Severity::Warning),
-            Some(_) => policy,
-        }
     }
 
     /// `--help` or `--version`, when the invocation asks for one.
@@ -97,6 +85,12 @@ impl Request {
         let Some(operands) = positionals.get(1..positionals.len() - resolved.rest().len()) else {
             return Err("the command comes before `--`; see `argenv --help`".into());
         };
+        if command != Command::Lint && !resolved.rest().is_empty() {
+            return Err(format!(
+                "`{}` takes nothing after `--`; see `argenv --help`",
+                command.token()
+            ));
+        }
         let said = || Said {
             program: Contract::PROGRAM.get_from(resolved),
             about: Contract::ABOUT.get_from(resolved),
@@ -113,7 +107,7 @@ impl Request {
             (Command::Check, documents) if !documents.is_empty() => Ok(Request::Check {
                 documents: documents.to_vec(),
             }),
-            (Command::Lint, [document, ..]) => Ok(Request::Lint {
+            (Command::Lint, [document]) => Ok(Request::Lint {
                 document: document.clone(),
                 policy: if Contract::LENIENT.get_from(resolved) == Some(true) {
                     LintPolicy::lenient()
@@ -122,7 +116,7 @@ impl Request {
                 },
                 argv: resolved.rest().to_vec(),
             }),
-            (Command::Usage, [document, ..]) => Ok(Request::Usage {
+            (Command::Usage, [document]) => Ok(Request::Usage {
                 document: document.clone(),
             }),
             (Command::Completions, [_, document]) => Ok(Request::Completions {
